@@ -322,6 +322,7 @@ type resolvedTieredPricingTier struct {
 
 // PlanUpdateInput 定义周期套餐保存入参。
 type PlanUpdateInput struct {
+	QuotaPolicy         *domainbilling.QuotaPolicy
 	Name                string
 	Description         string
 	PeriodCreditNanousd int64
@@ -563,6 +564,7 @@ func (s *Service) ListPlans(ctx context.Context) ([]BillingPlanView, error) {
 			Description:         item.Description,
 			FeatureJSON:         item.FeatureJSON,
 			PeriodCreditNanousd: item.PeriodCreditNanousd,
+			QuotaPolicyJSON:     item.QuotaPolicyJSON,
 			SortOrder:           item.SortOrder,
 			IsActive:            item.IsActive,
 			PermissionGroupID:   item.PermissionGroupID,
@@ -1086,7 +1088,15 @@ func (s *Service) UpdatePlan(ctx context.Context, planID uint, input PlanUpdateI
 		return nil, err
 	}
 
+	quotaPolicyJSON := current.QuotaPolicyJSON
+	if input.QuotaPolicy != nil {
+		quotaPolicyJSON, err = input.QuotaPolicy.Encode()
+		if err != nil {
+			return nil, ErrInvalidBillingPlan
+		}
+	}
 	plan := &domainbilling.Plan{
+		QuotaPolicyJSON:     quotaPolicyJSON,
 		ID:                  current.ID,
 		Code:                current.Code,
 		Name:                textutil.FirstNonEmpty(input.Name, current.Name),
@@ -1116,6 +1126,7 @@ func (s *Service) UpdatePlan(ctx context.Context, planID uint, input PlanUpdateI
 		Description:         plan.Description,
 		FeatureJSON:         plan.FeatureJSON,
 		PeriodCreditNanousd: plan.PeriodCreditNanousd,
+		QuotaPolicyJSON:     plan.QuotaPolicyJSON,
 		SortOrder:           plan.SortOrder,
 		IsActive:            plan.IsActive,
 		PermissionGroupID:   plan.PermissionGroupID,
@@ -1250,6 +1261,12 @@ func (s *Service) RecordUsageWithAuthorization(ctx context.Context, usage *domai
 
 // AuthorizeUsage 固定请求开始时的计费模式，并为付费调用原子预留预算。
 func (s *Service) AuthorizeUsage(ctx context.Context, userID uint, platformModelName string, refNo string) (*domainbilling.UsageAuthorization, error) {
+	return s.AuthorizeUsageWithPaidServices(ctx, userID, platformModelName, refNo, 0)
+}
+
+// AuthorizeUsageWithPaidServices reserves a budget even for a free model when
+// the request has selected a separately priced MCP service.
+func (s *Service) AuthorizeUsageWithPaidServices(ctx context.Context, userID uint, platformModelName string, refNo string, minimumNanousd int64) (*domainbilling.UsageAuthorization, error) {
 	mode, err := s.repo.GetBillingMode(ctx)
 	if err != nil {
 		return nil, err
@@ -1263,10 +1280,12 @@ func (s *Service) AuthorizeUsage(ctx context.Context, userID uint, platformModel
 	// 让同一请求里由平台付费的服务（如收费 MCP 工具）照常受余额约束。
 	if !domainpersonalprovider.IsModelRef(platformModelName) {
 		if err := s.ensureModelPricingAuthorizable(ctx, platformModelName); err != nil {
-			if errors.Is(err, errModelPricingFree) {
+			if !errors.Is(err, errModelPricingFree) {
+				return nil, err
+			}
+			if minimumNanousd <= 0 {
 				return authorization, nil
 			}
-			return nil, err
 		}
 	}
 	reservationNanousd, err := s.repo.GetBillingPrepaidAmountNanousd(ctx)
@@ -1277,7 +1296,7 @@ func (s *Service) AuthorizeUsage(ctx context.Context, userID uint, platformModel
 		UserID:           userID,
 		RefNo:            authorization.RefNo,
 		Mode:             mode,
-		RequestedNanousd: reservationNanousd,
+		RequestedNanousd: max(reservationNanousd, minimumNanousd),
 	}
 	if mode == "period" {
 		// 周期额度和余额预算必须在同一个仓储事务中计算，避免并发请求重复占用同一份额度。
@@ -1288,9 +1307,13 @@ func (s *Service) AuthorizeUsage(ctx context.Context, userID uint, platformModel
 		request.PeriodStartAt = &startAt
 		request.PeriodEndAt = &endAt
 		request.PeriodCreditNanousd = plan.PeriodCreditNanousd
+		request.QuotaPolicyJSON = plan.QuotaPolicyJSON
 	}
 	reservation, err := s.repo.ReserveUsageBalance(ctx, request)
 	if err != nil {
+		if errors.Is(err, repository.ErrQuotaExceeded) {
+			return nil, ErrPeriodCreditExceeded
+		}
 		if errors.Is(err, repository.ErrUsageReservationLimitExceeded) {
 			return nil, ErrUsageConcurrencyLimitExceeded
 		}
@@ -1459,6 +1482,8 @@ func (s *Service) EnsureUsageAuthorizationBudget(ctx context.Context, authorizat
 	switch {
 	case err == nil:
 		return nil
+	case errors.Is(err, repository.ErrQuotaExceeded):
+		return ErrPeriodCreditExceeded
 	case errors.Is(err, repository.ErrInsufficientBalance):
 		return ErrUsageBalanceInsufficient
 	case errors.Is(err, repository.ErrConflict):
@@ -1681,6 +1706,7 @@ func toBillingPlanView(plan domainbilling.Plan) BillingPlanView {
 		Description:         plan.Description,
 		FeatureJSON:         plan.FeatureJSON,
 		PeriodCreditNanousd: plan.PeriodCreditNanousd,
+		QuotaPolicyJSON:     plan.QuotaPolicyJSON,
 		SortOrder:           plan.SortOrder,
 		IsActive:            plan.IsActive,
 	}
@@ -3001,6 +3027,7 @@ func (s *Service) GetBillingOverview(ctx context.Context, userID uint, now time.
 		Description:         plan.Description,
 		FeatureJSON:         plan.FeatureJSON,
 		PeriodCreditNanousd: plan.PeriodCreditNanousd,
+		QuotaPolicyJSON:     plan.QuotaPolicyJSON,
 		SortOrder:           plan.SortOrder,
 		IsActive:            plan.IsActive,
 	}
@@ -3024,6 +3051,16 @@ func (s *Service) GetBillingOverview(ctx context.Context, userID uint, now time.
 		return nil, err
 	}
 
+	policy, err := domainbilling.DecodeQuotaPolicy(plan.QuotaPolicyJSON)
+	if err != nil {
+		return nil, err
+	}
+	if policy.WeeklyLimitNanousd > 0 || policy.HourlyLimitNanousd > 0 {
+		overview.QuotaWindows, err = s.repo.QuotaUsage(ctx, userID, policy, now)
+		if err != nil {
+			return nil, err
+		}
+	}
 	overview.Plan = &planView
 	overview.Account = toBillingAccountView(account)
 	overview.PeriodStartAt = &startAt

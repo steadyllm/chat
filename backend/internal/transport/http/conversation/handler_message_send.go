@@ -165,6 +165,7 @@ func (h *Handler) beginMessageUsageSession(
 	input appconversation.SendMessageInput,
 	billingInput appconversation.SendMessageBillingInput,
 ) (*appconversation.UsageSession, bool) {
+	billingInput.SelectedToolIDs = input.SelectedToolIDs
 	session, err := h.service.BeginUsageSession(c.Request.Context(), billingInput)
 	if err == nil {
 		return session, true

@@ -199,6 +199,7 @@ func (r *Repo) UpdatePlanWithDefaultPrice(ctx context.Context, plan *domainbilli
 			"name":                  strings.TrimSpace(plan.Name),
 			"description":           strings.TrimSpace(plan.Description),
 			"period_credit_nanousd": clampNonNegative(plan.PeriodCreditNanousd),
+			"quota_policy_json":     plan.QuotaPolicyJSON,
 			"is_active":             true,
 			"permission_group_id":   plan.PermissionGroupID,
 		}
@@ -652,8 +653,20 @@ func (r *Repo) AddPeriodUsageAndSettleOverage(
 			reservedBalanceNanousd = reservationRow.BalanceNanousd
 			reservedCreditNanousd = reservationRow.PeriodCreditNanousd
 		}
-		reservationDeltaNanousd := overageNanousd - reservedBalanceNanousd
-		nextBalance := account.BalanceNanousd - overageNanousd
+		balanceChargeNanousd := overageNanousd
+		if reservationRow != nil {
+			policy, err := domainbilling.DecodeQuotaPolicy(reservationRow.QuotaPolicyJSON)
+			if err != nil {
+				return err
+			}
+			// Record real cost even when a provider returns more than the reserved
+			// budget. A hard monthly limit must never silently debit the wallet.
+			if policy.MonthlyHardLimit {
+				balanceChargeNanousd = 0
+			}
+		}
+		reservationDeltaNanousd := balanceChargeNanousd - reservedBalanceNanousd
+		nextBalance := account.BalanceNanousd - balanceChargeNanousd
 
 		ledger := *usage
 		ledger.BalanceAfterNanousd = &nextBalance
@@ -664,7 +677,8 @@ func (r *Repo) AddPeriodUsageAndSettleOverage(
 			"period_credit_covered_nanousd":           coveredNanousd,
 			"period_credit_reserved_nanousd":          reservedCreditNanousd,
 			"period_overage_billed_nanousd":           overageNanousd,
-			"period_balance_charged_nanousd":          overageNanousd,
+			"period_balance_charged_nanousd":          balanceChargeNanousd,
+			"period_uncovered_nanousd":                overageNanousd - balanceChargeNanousd,
 			"period_balance_reserved_nanousd":         reservedBalanceNanousd,
 			"period_balance_settlement_delta_nanousd": reservationDeltaNanousd,
 		})
@@ -672,11 +686,11 @@ func (r *Repo) AddPeriodUsageAndSettleOverage(
 		if err := tx.Create(&record).Error; err != nil {
 			return dberror.Translate(err)
 		}
-		if overageNanousd > 0 {
+		if balanceChargeNanousd > 0 {
 			// 超出周期额度的真实用量必须完整入账；预留仅限制并发风险，不改变最终扣费金额。
 			// 扣减使用表达式更新而非内存值写回，避免任何绕开行锁的并发写导致覆盖。
 			if err := tx.Model(account).Updates(map[string]any{
-				"balance_nanousd": gorm.Expr("balance_nanousd - ?", overageNanousd),
+				"balance_nanousd": gorm.Expr("balance_nanousd - ?", balanceChargeNanousd),
 				"currency":        "USD",
 				"status":          "active",
 			}).Error; err != nil {
@@ -686,7 +700,7 @@ func (r *Repo) AddPeriodUsageAndSettleOverage(
 				AccountID:           account.ID,
 				UserID:              usage.UserID,
 				Type:                domainbilling.BalanceTransactionTypeUsage,
-				AmountNanousd:       -overageNanousd,
+				AmountNanousd:       -balanceChargeNanousd,
 				BalanceAfterNanousd: nextBalance,
 				RefType:             "usage_ledger",
 				RefID:               record.ID,
@@ -3103,6 +3117,7 @@ func toPlanDomain(item models.BillingPlan) domainbilling.Plan {
 		Description:         item.Description,
 		FeatureJSON:         item.FeatureJSON,
 		PeriodCreditNanousd: item.PeriodCreditNanousd,
+		QuotaPolicyJSON:     item.QuotaPolicyJSON,
 		SortOrder:           item.SortOrder,
 		IsActive:            item.IsActive,
 		PermissionGroupID:   item.PermissionGroupID,

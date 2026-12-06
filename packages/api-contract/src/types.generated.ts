@@ -494,6 +494,7 @@ export interface BillingOverviewResponse {
   periodUsedNanousd: number;
   periodUsedUSD: number;
   plan: BillingPlanResponse | null;
+  quotaWindows?: QuotaWindowResponse[];
   subscriptionEntitlements: SubscriptionEntitlementResponse[];
   totalSpentNanousd: number;
   totalSpentUSD: number;
@@ -519,6 +520,7 @@ export interface BillingPlanResponse {
   periodCreditUSD: number;
   permissionGroupID: number | null;
   prices: BillingPriceResponse[];
+  quotaPolicy?: PlanQuotaPolicy;
   sortOrder: number;
 }
 
@@ -3404,6 +3406,27 @@ export interface PlanListResponseDoc {
   errorMsg: string;
 }
 
+export interface PlanQuotaPolicy {
+  /**
+   * @min 0
+   * @max 1000000000
+   */
+  hourlyCreditUSD: number;
+  hourlyWindowMode?: "rolling" | "first_use";
+  monthlyHardLimit: boolean;
+  /**
+   * @min 0
+   * @max 1000000000
+   */
+  weeklyCreditUSD: number;
+  weeklyWindowMode?: "calendar" | "rolling";
+  /**
+   * @min 1
+   * @max 168
+   */
+  windowHours?: number;
+}
+
 export interface PlatformFileDeleteDataResponse {
   deleted: boolean;
 }
@@ -3726,6 +3749,19 @@ export interface PublicSharedMessageResponse {
   tokenUsage: number;
   updatedAt: string;
   upstreamModelName: string;
+}
+
+export interface QuotaWindowResponse {
+  endAt: string;
+  kind: string;
+  limitUSD: number;
+  mode: string;
+  nextRestoreAt?: string | null;
+  remainingUSD: number;
+  reservedUSD: number;
+  startAt: string;
+  usedUSD: number;
+  windowHours: number;
 }
 
 export interface RedeemCodeRequest {
@@ -4602,6 +4638,7 @@ export interface UpdateBillingPlanRequest {
   /** @min 0 */
   periodCreditUSD: number;
   permissionGroupID?: number | null;
+  quotaPolicy?: PlanQuotaPolicy;
 }
 
 export interface UpdateConversationLabelsRequest {

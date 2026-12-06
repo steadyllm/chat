@@ -206,6 +206,49 @@ export function PlanBillingDialog({
                     </div>
                   </div>
 
+                  <div className="space-y-3 rounded-md border p-3">
+                    <p className="text-xs font-medium">{t("plans.quota.title")}</p>
+                    <p className="text-xs text-muted-foreground">{t("plans.quota.hint")}</p>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="space-y-1">
+                        <p className="text-xs text-muted-foreground">{t("plans.quota.weekly")}</p>
+                        <Input type="number" min="0" max="1000000000" step="0.01" value={planForm.weeklyCredit} onChange={(event) => setPlanForm({ ...planForm, weeklyCredit: event.target.value })} />
+                      </div>
+                      <div className="space-y-1">
+                        <p className="text-xs text-muted-foreground">{t("plans.quota.weekMode")}</p>
+                        <Select value={planForm.weeklyWindowMode} onValueChange={(value) => setPlanForm({ ...planForm, weeklyWindowMode: value })}>
+                          <SelectTrigger><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="calendar">{t("plans.quota.calendar")}</SelectItem>
+                            <SelectItem value="rolling">{t("plans.quota.rollingWeek")}</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="space-y-1">
+                        <p className="text-xs text-muted-foreground">{t("plans.quota.hourly")}</p>
+                        <Input type="number" min="0" max="1000000000" step="0.01" value={planForm.hourlyCredit} onChange={(event) => setPlanForm({ ...planForm, hourlyCredit: event.target.value })} />
+                      </div>
+                      <div className="space-y-1">
+                        <p className="text-xs text-muted-foreground">{t("plans.quota.hours")}</p>
+                        <Input type="number" min="1" max="168" step="1" required value={planForm.windowHours} onChange={(event) => setPlanForm({ ...planForm, windowHours: event.target.value })} />
+                      </div>
+                      <div className="col-span-2 space-y-1">
+                        <p className="text-xs text-muted-foreground">{t("plans.quota.hourMode")}</p>
+                        <Select value={planForm.hourlyWindowMode} onValueChange={(value) => setPlanForm({ ...planForm, hourlyWindowMode: value })}>
+                          <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="rolling">{t("plans.quota.rollingHours")}</SelectItem>
+                            <SelectItem value="first_use">{t("plans.quota.firstUse")}</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="text-xs">{t("plans.quota.monthlyHard")}</p>
+                      <Switch checked={planForm.monthlyHardLimit} onCheckedChange={(checked) => setPlanForm({ ...planForm, monthlyHardLimit: checked })} aria-label={t("plans.quota.monthlyHard")} />
+                    </div>
+                  </div>
+
                   <div className="space-y-1">
                     <p className="text-xs text-muted-foreground">{t("plans.permissionGroup")}</p>
                     <Select

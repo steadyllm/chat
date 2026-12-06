@@ -9,6 +9,7 @@ import (
 
 // BillingRepository 定义计费流程依赖的持久化能力。
 type BillingRepository interface {
+	QuotaUsage(ctx context.Context, userID uint, policy domainbilling.QuotaPolicy, now time.Time) ([]domainbilling.QuotaWindow, error)
 	ListActivePlans(ctx context.Context) ([]domainbilling.Plan, error)
 	ListActivePricesByPlanIDs(ctx context.Context, planIDs []uint) ([]domainbilling.Price, error)
 	GetPriceByID(ctx context.Context, priceID uint) (*domainbilling.Price, error)

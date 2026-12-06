@@ -34,6 +34,14 @@ export function useAdminBillingPlans({ setPlans }: UseAdminBillingPlansOptions) 
         currency: "USD",
         billingInterval: planForm.billingInterval,
         periodCreditUSD: parsePrice(planForm.periodCredit),
+        quotaPolicy: {
+          weeklyCreditUSD: parsePrice(planForm.weeklyCredit),
+          weeklyWindowMode: planForm.weeklyWindowMode === "rolling" ? "rolling" : "calendar",
+          hourlyCreditUSD: parsePrice(planForm.hourlyCredit),
+          windowHours: Number(planForm.windowHours),
+          hourlyWindowMode: planForm.hourlyWindowMode === "first_use" ? "first_use" : "rolling",
+          monthlyHardLimit: planForm.monthlyHardLimit,
+        },
         permissionGroupID: Number(planForm.permissionGroupID) || undefined,
       });
       setPlans((current) => current.map((plan) => plan.id === data.plan.id ? data.plan : plan));

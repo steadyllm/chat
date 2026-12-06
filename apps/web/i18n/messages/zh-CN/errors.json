@@ -94,6 +94,7 @@
   "billing": {
     "insufficientBalance": "余额不足。",
     "insufficientFunds": "余额不足。",
+    "periodCreditExceeded": "订阅用量额度不足，请在订阅页面查看剩余额度和恢复时间。",
     "concurrencyLimitExceeded": "最多同时运行 5 个付费请求。",
     "reservationConflict": "该请求已提交，请勿重复发送。",
     "invalidPlan": "计费套餐无效。",

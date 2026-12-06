@@ -1,4 +1,4 @@
-.PHONY: build run test lint fmt swagger tidy sync-version check-version catalog-snapshot
+.PHONY: build run test test-billing lint fmt swagger tidy sync-version check-version catalog-snapshot
 
 VERSION ?= $(shell cat ../VERSION 2>/dev/null || echo dev)
 COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
@@ -20,6 +20,10 @@ run:
 
 test:
 	go test ./...
+
+# Focused subscription/usage regression tests with low parallelism for developer machines.
+test-billing:
+	go test -p 1 ./internal/domain/billing ./internal/application/billing ./internal/application/conversation ./internal/infra/persistence/postgres/billing ./internal/transport/http/billing ./internal/transport/http/conversation ./internal/transport/http
 
 lint:
 	bash ./scripts/check-go-quality.sh

@@ -489,6 +489,19 @@
       "empty": "No subscription plan is available.",
       "subscribe": "Subscribe"
     },
+    "quota": {
+      "week": "Weekly usage limit",
+      "hours": "{hours}-hour usage limit",
+      "rolling": "Rolling window",
+      "firstUse": "First-use window",
+      "calendar": "Calendar week",
+      "remaining": "Available {value}",
+      "reserved": "Reserved by requests {value}",
+      "nextRestore": "Next credit recovery: {time}",
+      "reset": "Resets: {time}",
+      "noReset": "No definite recovery time yet",
+      "monthlyHard": "This plan blocks wallet fallback after the monthly limit is exhausted."
+    },
     "periodUsage": {
       "title": "Plan usage",
       "currentPeriod": "Current billing period",

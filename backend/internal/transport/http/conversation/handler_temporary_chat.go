@@ -73,6 +73,7 @@ func (h *Handler) StreamTemporaryChatMessage(c *gin.Context) {
 	}
 
 	session, ok := h.beginUsageSession(c, appconversation.SendMessageBillingInput{
+		SelectedToolIDs:   input.SelectedToolIDs,
 		UserID:            input.UserID,
 		PlatformModelName: input.Model,
 		ClientRunID:       input.ClientRunID,

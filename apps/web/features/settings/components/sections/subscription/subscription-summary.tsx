@@ -358,6 +358,40 @@ export function SubscriptionSummary({
             </div>
           </div>
 
+          {(billingOverview?.quotaWindows ?? []).map((window) => {
+            const percent = window.limitUSD > 0 ? Math.min(100, Math.max(0, ((window.usedUSD + window.reservedUSD) / window.limitUSD) * 100)) : 0;
+            return (
+              <div key={window.kind} className="space-y-3 rounded-md bg-muted/35 p-3">
+                <div className="flex justify-between gap-3">
+                  <div className="space-y-1">
+                    <p className="text-xs font-medium">
+                      {window.kind === "week" ? t("quota.week") : t("quota.hours", { hours: window.windowHours })}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {window.mode === "rolling" ? t("quota.rolling") : window.mode === "first_use" ? t("quota.firstUse") : t("quota.calendar")}
+                    </p>
+                  </div>
+                  <span className="text-xs font-medium text-muted-foreground">{Math.round(percent)}%</span>
+                </div>
+                <div className="h-2 overflow-hidden rounded-full bg-muted">
+                  <div className="h-full rounded-full bg-foreground/70" style={{ width: `${percent}%` }} />
+                </div>
+                <div className="flex flex-wrap justify-between gap-2 text-xs">
+                  <span>{t("periodUsage.used", { value: formatPlanCredit(window.usedUSD, billingDisplay) })} / {formatPlanCredit(window.limitUSD, billingDisplay)}</span>
+                  <span>{t("quota.remaining", { value: formatPlanCredit(window.remainingUSD, billingDisplay) })}</span>
+                </div>
+                {window.reservedUSD > 0 ? <p className="text-xs text-muted-foreground">{t("quota.reserved", { value: formatPlanCredit(window.reservedUSD, billingDisplay) })}</p> : null}
+                <p className="text-xs text-muted-foreground">
+                  {window.nextRestoreAt ? t(window.mode === "rolling" ? "quota.nextRestore" : "quota.reset", {
+                    time: new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(window.nextRestoreAt)),
+                  }) : t("quota.noReset")}
+                </p>
+              </div>
+            );
+          })}
+          {currentPlan?.quotaPolicy?.monthlyHardLimit ? (
+            <p className="text-xs text-muted-foreground">{t("quota.monthlyHard")}</p>
+          ) : null}
           <ActionRow
             title={t("periodOverage.title")}
             value={t("periodOverage.balance", { value: formatAccountBalance(billingAccount?.balanceUSD ?? 0, billingDisplay) })}

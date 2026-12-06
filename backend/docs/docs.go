@@ -19974,6 +19974,12 @@ const docTemplate = `{
                     "x-nullable": true,
                     "x-omitempty": false
                 },
+                "quotaWindows": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/QuotaWindowResponse"
+                    }
+                },
                 "subscriptionEntitlements": {
                     "type": "array",
                     "items": {
@@ -20064,6 +20070,9 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/BillingPriceResponse"
                     }
+                },
+                "quotaPolicy": {
+                    "$ref": "#/definitions/PlanQuotaPolicy"
                 },
                 "sortOrder": {
                     "type": "integer"
@@ -28984,6 +28993,48 @@ const docTemplate = `{
                 }
             }
         },
+        "PlanQuotaPolicy": {
+            "type": "object",
+            "required": [
+                "hourlyCreditUSD",
+                "monthlyHardLimit",
+                "weeklyCreditUSD"
+            ],
+            "properties": {
+                "hourlyCreditUSD": {
+                    "type": "number",
+                    "maximum": 1000000000,
+                    "minimum": 0
+                },
+                "hourlyWindowMode": {
+                    "type": "string",
+                    "enum": [
+                        "rolling",
+                        "first_use"
+                    ]
+                },
+                "monthlyHardLimit": {
+                    "type": "boolean"
+                },
+                "weeklyCreditUSD": {
+                    "type": "number",
+                    "maximum": 1000000000,
+                    "minimum": 0
+                },
+                "weeklyWindowMode": {
+                    "type": "string",
+                    "enum": [
+                        "calendar",
+                        "rolling"
+                    ]
+                },
+                "windowHours": {
+                    "type": "integer",
+                    "maximum": 168,
+                    "minimum": 1
+                }
+            }
+        },
         "PlatformFileDeleteDataResponse": {
             "type": "object",
             "required": [
@@ -29976,6 +30027,53 @@ const docTemplate = `{
                 },
                 "upstreamModelName": {
                     "type": "string"
+                }
+            }
+        },
+        "QuotaWindowResponse": {
+            "type": "object",
+            "required": [
+                "endAt",
+                "kind",
+                "limitUSD",
+                "mode",
+                "remainingUSD",
+                "reservedUSD",
+                "startAt",
+                "usedUSD",
+                "windowHours"
+            ],
+            "properties": {
+                "endAt": {
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "limitUSD": {
+                    "type": "number"
+                },
+                "mode": {
+                    "type": "string"
+                },
+                "nextRestoreAt": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "remainingUSD": {
+                    "type": "number"
+                },
+                "reservedUSD": {
+                    "type": "number"
+                },
+                "startAt": {
+                    "type": "string"
+                },
+                "usedUSD": {
+                    "type": "number"
+                },
+                "windowHours": {
+                    "type": "integer"
                 }
             }
         },
@@ -32555,6 +32653,9 @@ const docTemplate = `{
                 "permissionGroupID": {
                     "type": "integer",
                     "x-nullable": true
+                },
+                "quotaPolicy": {
+                    "$ref": "#/definitions/PlanQuotaPolicy"
                 }
             }
         },

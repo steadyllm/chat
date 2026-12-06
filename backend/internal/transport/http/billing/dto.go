@@ -107,15 +107,70 @@ type RedeemCodeRequest struct {
 	Code string `json:"code" binding:"required,min=3,max=64"`
 }
 
+// PlanQuotaPolicy carries the additional subscription admission limits in USD.
+type PlanQuotaPolicy struct {
+	WeeklyCreditUSD  float64 `json:"weeklyCreditUSD" binding:"gte=0,lte=1000000000"`
+	WeeklyWindowMode string  `json:"weeklyWindowMode,omitempty" binding:"omitempty,oneof=calendar rolling"`
+	HourlyCreditUSD  float64 `json:"hourlyCreditUSD" binding:"gte=0,lte=1000000000"`
+	WindowHours      int     `json:"windowHours,omitempty" binding:"omitempty,min=1,max=168"`
+	HourlyWindowMode string  `json:"hourlyWindowMode,omitempty" binding:"omitempty,oneof=rolling first_use"`
+	MonthlyHardLimit bool    `json:"monthlyHardLimit"`
+}
+
+type QuotaWindowResponse struct {
+	Kind          string     `json:"kind"`
+	Mode          string     `json:"mode"`
+	StartAt       time.Time  `json:"startAt"`
+	EndAt         time.Time  `json:"endAt"`
+	WindowHours   int        `json:"windowHours"`
+	LimitUSD      float64    `json:"limitUSD"`
+	UsedUSD       float64    `json:"usedUSD"`
+	ReservedUSD   float64    `json:"reservedUSD"`
+	RemainingUSD  float64    `json:"remainingUSD"`
+	NextRestoreAt *time.Time `json:"nextRestoreAt,omitempty" extensions:"x-nullable"`
+}
+
+func quotaPolicyResponse(raw string) *PlanQuotaPolicy {
+	if raw == "" {
+		return nil
+	}
+	p, err := domainbilling.DecodeQuotaPolicy(raw)
+	if err != nil {
+		return nil
+	}
+	return &PlanQuotaPolicy{WeeklyCreditUSD: nanousdToUSD(p.WeeklyLimitNanousd), WeeklyWindowMode: p.WeeklyWindowMode,
+		HourlyCreditUSD: nanousdToUSD(p.HourlyLimitNanousd), WindowHours: p.WindowHours, HourlyWindowMode: p.HourlyWindowMode, MonthlyHardLimit: p.MonthlyHardLimit}
+}
+
+func quotaWindowResponses(windows []domainbilling.QuotaWindow) []QuotaWindowResponse {
+	if len(windows) == 0 {
+		return nil
+	}
+	result := make([]QuotaWindowResponse, 0, len(windows))
+	for _, w := range windows {
+		remaining := w.LimitNanousd - w.UsedNanousd
+		if remaining <= w.ReservedNanousd {
+			remaining = 0
+		} else {
+			remaining -= w.ReservedNanousd
+		}
+		result = append(result, QuotaWindowResponse{Kind: w.Kind, Mode: w.Mode, StartAt: w.StartAt, EndAt: w.EndAt,
+			WindowHours: w.WindowHours, LimitUSD: nanousdToUSD(w.LimitNanousd), UsedUSD: nanousdToUSD(w.UsedNanousd),
+			ReservedUSD: nanousdToUSD(w.ReservedNanousd), RemainingUSD: nanousdToUSD(remaining), NextRestoreAt: w.NextRestoreAt})
+	}
+	return result
+}
+
 // UpdateBillingPlanRequest 保存周期套餐。
 type UpdateBillingPlanRequest struct {
-	Name              string   `json:"name" binding:"required,min=1,max=64"`
-	Description       *string  `json:"description" binding:"required,max=255"`
-	PeriodCreditUSD   *float64 `json:"periodCreditUSD" binding:"required,gte=0"`
-	Currency          string   `json:"currency,omitempty" binding:"omitempty,max=16"`
-	AmountUSD         *float64 `json:"amountUSD" binding:"required,gte=0"`
-	BillingInterval   string   `json:"billingInterval" binding:"required,oneof=month year lifetime"`
-	PermissionGroupID *uint    `json:"permissionGroupID,omitempty" extensions:"x-nullable"`
+	QuotaPolicy       *PlanQuotaPolicy `json:"quotaPolicy,omitempty"`
+	Name              string           `json:"name" binding:"required,min=1,max=64"`
+	Description       *string          `json:"description" binding:"required,max=255"`
+	PeriodCreditUSD   *float64         `json:"periodCreditUSD" binding:"required,gte=0"`
+	Currency          string           `json:"currency,omitempty" binding:"omitempty,max=16"`
+	AmountUSD         *float64         `json:"amountUSD" binding:"required,gte=0"`
+	BillingInterval   string           `json:"billingInterval" binding:"required,oneof=month year lifetime"`
+	PermissionGroupID *uint            `json:"permissionGroupID,omitempty" extensions:"x-nullable"`
 }
 
 type nullableIntRequest struct {
@@ -175,6 +230,7 @@ type BillingPriceResponse struct {
 
 // BillingPlanResponse 面向前端的套餐视图响应。
 type BillingPlanResponse struct {
+	QuotaPolicy         *PlanQuotaPolicy       `json:"quotaPolicy,omitempty"`
 	ID                  uint                   `json:"id"`
 	Code                string                 `json:"code"`
 	Name                string                 `json:"name"`
@@ -350,6 +406,7 @@ type BillingAccountDataResponse struct {
 
 // BillingOverviewResponse 当前用户计费概览响应。
 type BillingOverviewResponse struct {
+	QuotaWindows             []QuotaWindowResponse             `json:"quotaWindows,omitempty"`
 	Mode                     string                            `json:"mode"`
 	Plan                     *BillingPlanResponse              `json:"plan" extensions:"x-nullable,!x-omitempty"`
 	PeriodStartAt            *time.Time                        `json:"periodStartAt" extensions:"x-nullable,!x-omitempty"`
@@ -733,6 +790,7 @@ func toPlanListResponse(views []appbilling.BillingPlanView) []BillingPlanRespons
 			Description:         v.Description,
 			FeatureJSON:         v.FeatureJSON,
 			PeriodCreditUSD:     nanousdToUSD(v.PeriodCreditNanousd),
+			QuotaPolicy:         quotaPolicyResponse(v.QuotaPolicyJSON),
 			PeriodCreditNanousd: v.PeriodCreditNanousd,
 			SortOrder:           v.SortOrder,
 			IsActive:            v.IsActive,
@@ -874,6 +932,7 @@ func toBillingOverviewResponse(item *appbilling.BillingOverview) BillingOverview
 		plan = &planResponse
 	}
 	return BillingOverviewResponse{
+		QuotaWindows:             quotaWindowResponses(item.QuotaWindows),
 		Mode:                     item.Mode,
 		Plan:                     plan,
 		PeriodStartAt:            item.PeriodStartAt,
@@ -1187,7 +1246,13 @@ func modelPricingInputFromRequest(req UpsertModelPricingRequest) appbilling.Mode
 }
 
 func planUpdateInputFromRequest(req UpdateBillingPlanRequest) appbilling.PlanUpdateInput {
+	var policy *domainbilling.QuotaPolicy
+	if p := req.QuotaPolicy; p != nil {
+		policy = &domainbilling.QuotaPolicy{WeeklyLimitNanousd: usdToNanousd(p.WeeklyCreditUSD), WeeklyWindowMode: p.WeeklyWindowMode,
+			HourlyLimitNanousd: usdToNanousd(p.HourlyCreditUSD), WindowHours: p.WindowHours, HourlyWindowMode: p.HourlyWindowMode, MonthlyHardLimit: p.MonthlyHardLimit}
+	}
 	return appbilling.PlanUpdateInput{
+		QuotaPolicy:         policy,
 		Name:                req.Name,
 		Description:         *req.Description,
 		PeriodCreditNanousd: usdToNanousd(*req.PeriodCreditUSD),

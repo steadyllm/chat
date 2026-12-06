@@ -94,6 +94,7 @@
   "billing": {
     "insufficientBalance": "Insufficient balance.",
     "insufficientFunds": "Insufficient balance.",
+    "periodCreditExceeded": "Subscription quota is insufficient. Check your remaining usage and recovery time on the subscription page.",
     "concurrencyLimitExceeded": "Up to 5 paid requests can run at the same time.",
     "reservationConflict": "This request has already been submitted.",
     "invalidPlan": "Invalid billing plan.",

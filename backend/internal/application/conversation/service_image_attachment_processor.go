@@ -11,6 +11,7 @@ import (
 	"time"
 
 	appstorage "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/objectstorage"
+	domainbilling "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/domain/billing"
 	domainconversation "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/domain/conversation"
 	domainmcp "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/domain/mcp"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/ports/objectstorage"
@@ -30,15 +31,16 @@ type imageAttachmentAnalysis struct {
 }
 
 type imageAttachmentProcessingInput struct {
-	UserID         uint
-	ConversationID uint
-	MessageID      uint
-	RequestID      string
-	RunID          string
-	UserPrompt     string
-	Attachments    []AttachmentInput
-	Runtime        selectedToolRuntime
-	TraceRecorder  *messageTraceRecorder
+	UsageAuthorization *domainbilling.UsageAuthorization
+	UserID             uint
+	ConversationID     uint
+	MessageID          uint
+	RequestID          string
+	RunID              string
+	UserPrompt         string
+	Attachments        []AttachmentInput
+	Runtime            selectedToolRuntime
+	TraceRecorder      *messageTraceRecorder
 }
 
 type imageAttachmentProcessingResult struct {
@@ -135,6 +137,9 @@ func (s *Service) processImageAttachments(
 		}
 		row.MCPServerID = binding.ServerID
 		row.MCPServerName = binding.ServerName
+		if budgetErr := s.reservePaidToolBudget(ctx, input.UsageAuthorization, binding.PriceNanousd); budgetErr != nil {
+			return result, budgetErr
+		}
 		startedAt := time.Now()
 		output, executeErr := s.executeToolCall(ctx, ExecuteToolInput{
 			UserID:         input.UserID,

@@ -25,6 +25,7 @@ type BillingPlanView struct {
 	Description         string
 	FeatureJSON         string
 	PeriodCreditNanousd int64
+	QuotaPolicyJSON     string
 	SortOrder           int
 	IsActive            bool
 	PermissionGroupID   *uint
@@ -33,6 +34,7 @@ type BillingPlanView struct {
 
 // BillingOverview 表示当前用户计费概览。
 type BillingOverview struct {
+	QuotaWindows             []domainbilling.QuotaWindow
 	Mode                     string
 	Plan                     *BillingPlanView
 	PeriodStartAt            *time.Time

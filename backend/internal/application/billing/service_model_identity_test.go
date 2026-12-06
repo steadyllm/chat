@@ -242,6 +242,10 @@ type billingRepositoryStub struct {
 	updatedPrice               *domainbilling.Price
 }
 
+func (r *billingRepositoryStub) QuotaUsage(context.Context, uint, domainbilling.QuotaPolicy, time.Time) ([]domainbilling.QuotaWindow, error) {
+	panic("not used")
+}
+
 func (r *billingRepositoryStub) GetBillingMode(context.Context) (string, error) {
 	return r.mode, nil
 }

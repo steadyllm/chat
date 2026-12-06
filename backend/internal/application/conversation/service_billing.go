@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -29,6 +30,7 @@ const (
 
 // SendMessageBillingInput 描述一次消息发送对应的计费上下文。
 type SendMessageBillingInput struct {
+	SelectedToolIDs   []uint
 	UserID            uint
 	ConversationID    uint
 	Conversation      *model.Conversation
@@ -79,7 +81,19 @@ func (s *Service) AuthorizeSendMessageUsage(ctx context.Context, input SendMessa
 	if s.billingSvc == nil {
 		return &domainbilling.UsageAuthorization{Mode: "self"}, nil
 	}
-	return s.billingSvc.AuthorizeUsage(ctx, input.UserID, sendMessageBillingPlatformModelName(input), strings.TrimSpace(input.ClientRunID))
+	var minimumNanousd int64
+	if len(input.SelectedToolIDs) > 0 && s.cfg != nil && s.cfg.Snapshot().MCPEnable && s.mcpRepo != nil {
+		tools, err := s.mcpRepo.ListToolsByIDs(ctx, uniqueToolIDs(input.SelectedToolIDs))
+		if err != nil {
+			return nil, err
+		}
+		for _, tool := range tools {
+			if tool.Status == "active" {
+				minimumNanousd = max(minimumNanousd, tool.PriceNanousd)
+			}
+		}
+	}
+	return s.billingSvc.AuthorizeUsageWithPaidServices(ctx, input.UserID, sendMessageBillingPlatformModelName(input), strings.TrimSpace(input.ClientRunID), minimumNanousd)
 }
 
 // PersistMessageUsageRejection 将需要进入对话历史的终态业务拒绝持久化。
@@ -172,7 +186,39 @@ func (s *Service) ensureUsageBudgetCoversEstimate(
 	if err != nil {
 		return err
 	}
-	return s.billingSvc.EnsureUsageAuthorizationBudget(ctx, authorization, requiredNanousd)
+	requiredNanousd = max(requiredNanousd, authorization.EstimatedModelNanousd)
+	if requiredNanousd > math.MaxInt64-authorization.PaidServiceNanousd {
+		return appbilling.ErrPeriodCreditExceeded
+	}
+	if err := s.billingSvc.EnsureUsageAuthorizationBudget(ctx, authorization, requiredNanousd+authorization.PaidServiceNanousd); err != nil {
+		return err
+	}
+	authorization.EstimatedModelNanousd = requiredNanousd
+	return nil
+}
+
+// reservePaidToolBudget holds the priced tool cost in the same reservation
+// as model tokens. Retain the conservative hold until settlement even if a
+// tool call fails; only actual successful tool usage reaches the ledger.
+func (s *Service) reservePaidToolBudget(ctx context.Context, authorization *domainbilling.UsageAuthorization, priceNanousd int64) error {
+	if priceNanousd <= 0 || s.billingSvc == nil || authorization == nil || (authorization.Mode != "period" && authorization.Mode != "usage") {
+		return nil
+	}
+	if authorization.Reservation == nil {
+		return appbilling.ErrUsageBalanceInsufficient
+	}
+	if priceNanousd > math.MaxInt64-authorization.PaidServiceNanousd {
+		return appbilling.ErrPeriodCreditExceeded
+	}
+	next := authorization.PaidServiceNanousd + priceNanousd
+	if next > math.MaxInt64-authorization.EstimatedModelNanousd {
+		return appbilling.ErrPeriodCreditExceeded
+	}
+	if err := s.billingSvc.EnsureUsageAuthorizationBudget(ctx, authorization, next+authorization.EstimatedModelNanousd); err != nil {
+		return err
+	}
+	authorization.PaidServiceNanousd = next
+	return nil
 }
 
 // messageRequestMaxOutputTokens 读取请求明确限定的最大输出 token 数，未限定返回 0。

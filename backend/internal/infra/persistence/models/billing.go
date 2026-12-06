@@ -19,6 +19,7 @@ type BillingPlan struct {
 	Description         string `gorm:"size:255;not null;default:'';comment:套餐说明"`
 	FeatureJSON         string `gorm:"type:text;not null;default:'';comment:能力配置JSON"`
 	PeriodCreditNanousd int64  `gorm:"not null;default:0;comment:周期用量额度(纳美元)"`
+	QuotaPolicyJSON     string `gorm:"type:text;not null;default:''"`
 	SortOrder           int    `gorm:"not null;default:0;comment:排序权重"`
 	IsActive            bool   `gorm:"not null;default:false;index:idx_billing_plans_active;comment:是否启用"`
 	PermissionGroupID   *uint  `gorm:"index:idx_billing_plans_perm_group;comment:绑定的权限组ID"`
@@ -101,10 +102,11 @@ func (PaymentOrder) TableName() string {
 // BillingAccount 记录用户按量计费余额账户。
 type BillingAccount struct {
 	BaseModel
-	UserID         uint   `gorm:"not null;uniqueIndex:idx_billing_accounts_user_id;comment:用户ID"`
-	Currency       string `gorm:"size:16;not null;default:'USD';comment:余额币种"`
-	BalanceNanousd int64  `gorm:"not null;default:0;comment:余额(纳美元)"`
-	Status         string `gorm:"size:32;not null;default:'active';index:idx_billing_accounts_status;comment:账户状态"`
+	QuotaHourAnchorAt *time.Time
+	UserID            uint   `gorm:"not null;uniqueIndex:idx_billing_accounts_user_id;comment:用户ID"`
+	Currency          string `gorm:"size:16;not null;default:'USD';comment:余额币种"`
+	BalanceNanousd    int64  `gorm:"not null;default:0;comment:余额(纳美元)"`
+	Status            string `gorm:"size:32;not null;default:'active';index:idx_billing_accounts_status;comment:账户状态"`
 }
 
 // TableName 指定表名。
@@ -134,6 +136,7 @@ func (BalanceTransaction) TableName() string {
 // UsageReservation 记录模型调用在结算前占用的余额与周期额度预算。
 type UsageReservation struct {
 	BaseModel
+	QuotaPolicyJSON     string     `gorm:"type:text;not null;default:''"`
 	UserID              uint       `gorm:"not null;uniqueIndex:idx_billing_usage_reservations_user_ref,priority:1;index:idx_billing_usage_reservations_user_status;comment:用户ID"`
 	RefNo               string     `gorm:"size:128;not null;uniqueIndex:idx_billing_usage_reservations_user_ref,priority:2;comment:调用幂等编号"`
 	Mode                string     `gorm:"size:16;not null;index:idx_billing_usage_reservations_mode;comment:计费模式"`

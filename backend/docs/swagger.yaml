@@ -1204,6 +1204,10 @@ definitions:
         - $ref: '#/definitions/BillingPlanResponse'
         x-nullable: true
         x-omitempty: false
+      quotaWindows:
+        items:
+          $ref: '#/definitions/QuotaWindowResponse'
+        type: array
       subscriptionEntitlements:
         items:
           $ref: '#/definitions/SubscriptionEntitlementResponse'
@@ -1271,6 +1275,8 @@ definitions:
         items:
           $ref: '#/definitions/BillingPriceResponse'
         type: array
+      quotaPolicy:
+        $ref: '#/definitions/PlanQuotaPolicy'
       sortOrder:
         type: integer
     required:
@@ -7572,6 +7578,37 @@ definitions:
     - data
     - errorMsg
     type: object
+  PlanQuotaPolicy:
+    properties:
+      hourlyCreditUSD:
+        maximum: 1000000000
+        minimum: 0
+        type: number
+      hourlyWindowMode:
+        enum:
+        - rolling
+        - first_use
+        type: string
+      monthlyHardLimit:
+        type: boolean
+      weeklyCreditUSD:
+        maximum: 1000000000
+        minimum: 0
+        type: number
+      weeklyWindowMode:
+        enum:
+        - calendar
+        - rolling
+        type: string
+      windowHours:
+        maximum: 168
+        minimum: 1
+        type: integer
+    required:
+    - hourlyCreditUSD
+    - monthlyHardLimit
+    - weeklyCreditUSD
+    type: object
   PlatformFileDeleteDataResponse:
     properties:
       deleted:
@@ -8306,6 +8343,40 @@ definitions:
     - tokenUsage
     - updatedAt
     - upstreamModelName
+    type: object
+  QuotaWindowResponse:
+    properties:
+      endAt:
+        type: string
+      kind:
+        type: string
+      limitUSD:
+        type: number
+      mode:
+        type: string
+      nextRestoreAt:
+        type: string
+        x-nullable: true
+      remainingUSD:
+        type: number
+      reservedUSD:
+        type: number
+      startAt:
+        type: string
+      usedUSD:
+        type: number
+      windowHours:
+        type: integer
+    required:
+    - endAt
+    - kind
+    - limitUSD
+    - mode
+    - remainingUSD
+    - reservedUSD
+    - startAt
+    - usedUSD
+    - windowHours
     type: object
   RedeemCodeRequest:
     properties:
@@ -10117,6 +10188,8 @@ definitions:
       permissionGroupID:
         type: integer
         x-nullable: true
+      quotaPolicy:
+        $ref: '#/definitions/PlanQuotaPolicy'
     required:
     - amountUSD
     - billingInterval

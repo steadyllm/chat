@@ -62,6 +62,7 @@ type Plan struct {
 	Description         string
 	FeatureJSON         string
 	PeriodCreditNanousd int64
+	QuotaPolicyJSON     string
 	SortOrder           int
 	IsActive            bool
 	PermissionGroupID   *uint
@@ -261,6 +262,7 @@ type Redemption struct {
 
 // UsageBalanceReservationRequest 描述调用前需要原子预留的风险预算。
 type UsageBalanceReservationRequest struct {
+	QuotaPolicyJSON     string
 	UserID              uint
 	RefNo               string
 	Mode                string
@@ -296,9 +298,12 @@ type UsageBalanceReservation struct {
 // RefNo 是本次调用的幂等编号：有预留时与预留编号一致，无预留（self 模式、免费模型）时
 // 仍作为账本的运行级幂等键，保证结算重试不会重复入账。
 type UsageAuthorization struct {
-	Mode        string
-	RefNo       string
-	Reservation *UsageBalanceReservation
+	// Request-local estimates; only the generation loop updates these.
+	EstimatedModelNanousd int64
+	PaidServiceNanousd    int64
+	Mode                  string
+	RefNo                 string
+	Reservation           *UsageBalanceReservation
 }
 
 // ModelPricing 表示平台模型名对应的统一计费单价。

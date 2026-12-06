@@ -536,15 +536,16 @@ func (s *Service) sendMessageInternal(
 	}
 	imageAttachmentRoutingActive := toolRuntime.attachmentProcessor != nil
 	imageProcessing, err := s.processImageAttachments(ctx, imageAttachmentProcessingInput{
-		UserID:         input.UserID,
-		ConversationID: input.ConversationID,
-		MessageID:      assistantMessage.ID,
-		RequestID:      input.RequestID,
-		RunID:          runID,
-		UserPrompt:     input.Content,
-		Attachments:    currentAttachments,
-		Runtime:        toolRuntime,
-		TraceRecorder:  traceRecorder,
+		UsageAuthorization: input.UsageAuthorization,
+		UserID:             input.UserID,
+		ConversationID:     input.ConversationID,
+		MessageID:          assistantMessage.ID,
+		RequestID:          input.RequestID,
+		RunID:              runID,
+		UserPrompt:         input.Content,
+		Attachments:        currentAttachments,
+		Runtime:            toolRuntime,
+		TraceRecorder:      traceRecorder,
 	})
 	toolCallRows = append(toolCallRows, imageProcessing.Rows...)
 	mergeToolCallPersistenceKeys(&persistedToolCallKeys, imageProcessing.PersistedToolCallKeys)
@@ -900,19 +901,20 @@ func (s *Service) sendMessageInternal(
 			),
 		)
 		toolResult := s.executeAssistantToolCalls(toolCtx, executeAssistantToolCallsInput{
-			UserID:            input.UserID,
-			ConversationID:    input.ConversationID,
-			MessageID:         assistantMessage.ID,
-			RequestID:         input.RequestID,
-			RunID:             runID,
-			ToolCalls:         pendingToolCalls,
-			ToolCallLimit:     remainingToolCalls,
-			TraceRecorder:     traceRecorder,
-			ToolNameMap:       toolRuntime.nameMap,
-			MCPBindings:       toolRuntime.mcpBindings,
-			ToolSchemas:       toolRuntime.schemas,
-			Ledger:            toolLedger,
-			ResultTokenBudget: toolResultTokenBudget,
+			UsageAuthorization: input.UsageAuthorization,
+			UserID:             input.UserID,
+			ConversationID:     input.ConversationID,
+			MessageID:          assistantMessage.ID,
+			RequestID:          input.RequestID,
+			RunID:              runID,
+			ToolCalls:          pendingToolCalls,
+			ToolCallLimit:      remainingToolCalls,
+			TraceRecorder:      traceRecorder,
+			ToolNameMap:        toolRuntime.nameMap,
+			MCPBindings:        toolRuntime.mcpBindings,
+			ToolSchemas:        toolRuntime.schemas,
+			Ledger:             toolLedger,
+			ResultTokenBudget:  toolResultTokenBudget,
 		})
 		toolSpan.SetAttributes(
 			attribute.Int("conversation.tool.executed_count", len(toolResult.Rows)),

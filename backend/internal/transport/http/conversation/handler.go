@@ -136,6 +136,7 @@ var sendMessageErrorStatuses = []sendMessageErrorStatus{
 	{err: appconversation.ErrMediaRouteProtocolMismatch, status: http.StatusServiceUnavailable},
 	{err: appconversation.ErrInvalidMediaGenerationTask, status: http.StatusBadRequest},
 	{err: appconversation.ErrDuplicateMessageGenerationRun, status: http.StatusConflict},
+	{err: billing.ErrPeriodCreditExceeded, status: http.StatusTooManyRequests},
 	{err: billing.ErrUsageConcurrencyLimitExceeded, status: http.StatusTooManyRequests},
 	{err: billing.ErrUsageReservationConflict, status: http.StatusConflict},
 	{err: billing.ErrUsageBalanceInsufficient, status: http.StatusPaymentRequired},

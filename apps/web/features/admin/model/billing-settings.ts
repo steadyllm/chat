@@ -50,6 +50,12 @@ export type PlanFormState = {
   amount: string;
   billingInterval: string;
   periodCredit: string;
+  weeklyCredit: string;
+  weeklyWindowMode: string;
+  hourlyCredit: string;
+  windowHours: string;
+  hourlyWindowMode: string;
+  monthlyHardLimit: boolean;
   permissionGroupID: string;
 };
 
@@ -269,6 +275,12 @@ export function createPlanFormState(plan: AdminBillingPlanDTO, defaultPermission
     amount: String((defaultPrice?.amountCents ?? 0) / 100),
     billingInterval: defaultPrice?.billingInterval || "month",
     periodCredit: String(plan.periodCreditUSD ?? 0),
+    weeklyCredit: String(plan.quotaPolicy?.weeklyCreditUSD ?? 0),
+    weeklyWindowMode: plan.quotaPolicy?.weeklyWindowMode ?? "calendar",
+    hourlyCredit: String(plan.quotaPolicy?.hourlyCreditUSD ?? 0),
+    windowHours: String(plan.quotaPolicy?.windowHours ?? 5),
+    hourlyWindowMode: plan.quotaPolicy?.hourlyWindowMode ?? "rolling",
+    monthlyHardLimit: plan.quotaPolicy?.monthlyHardLimit ?? false,
     permissionGroupID,
   };
 }

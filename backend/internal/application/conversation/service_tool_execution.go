@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	domainbilling "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/domain/billing"
 	model "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/domain/conversation"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/ports/llm"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/shared/tokenestimate"
@@ -15,20 +16,21 @@ import (
 )
 
 type executeAssistantToolCallsInput struct {
-	UserID            uint
-	ConversationID    uint
-	MessageID         uint
-	RequestID         string
-	RunID             string
-	ToolCalls         []llm.ToolCall
-	ToolCallLimit     int
-	TraceRecorder     *messageTraceRecorder
-	ToolNameMap       map[string]string
-	MCPBindings       map[string]mcpToolCallBinding
-	ToolSchemas       map[string]json.RawMessage
-	Ledger            *toolExecutionLedger
-	ResultTokenBudget int64
-	Ephemeral         bool
+	UsageAuthorization *domainbilling.UsageAuthorization
+	UserID             uint
+	ConversationID     uint
+	MessageID          uint
+	RequestID          string
+	RunID              string
+	ToolCalls          []llm.ToolCall
+	ToolCallLimit      int
+	TraceRecorder      *messageTraceRecorder
+	ToolNameMap        map[string]string
+	MCPBindings        map[string]mcpToolCallBinding
+	ToolSchemas        map[string]json.RawMessage
+	Ledger             *toolExecutionLedger
+	ResultTokenBudget  int64
+	Ephemeral          bool
 }
 
 type executeAssistantToolCallsResult struct {
@@ -144,6 +146,15 @@ func (s *Service) executeAssistantToolCalls(ctx context.Context, input executeAs
 			}
 		}
 
+		if budgetErr := s.reservePaidToolBudget(ctx, input.UsageAuthorization, binding.PriceNanousd); budgetErr != nil {
+			row.Status = "error"
+			row.ErrorJSON = budgetErr.Error()
+			slots[i] = toolExecutionSlot{row: row, result: buildToolResultForModel(row, modelToolName)}
+			if fatalErr == nil {
+				fatalErr = budgetErr
+			}
+			continue
+		}
 		toolStartedAt := time.Now()
 		outputJSON, executeErr := s.executeToolCall(ctx, ExecuteToolInput{
 			UserID:         input.UserID,
