@@ -1,0 +1,58 @@
+# Isolated test deployment. Do not combine with the production compose files.
+name: steady-chat-staging
+
+services:
+  app:
+    image: ${STEADY_CHAT_IMAGE:?Set STEADY_CHAT_IMAGE to a tested staging image}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      APP_ENV: dev
+      HTTP_PORT: "8080"
+      PUBLIC_API_BASE_URL: http://127.0.0.1:${STEADY_STAGING_PORT:-18080}
+      PUBLIC_WEB_BASE_URL: http://127.0.0.1:${STEADY_STAGING_PORT:-18080}
+      CORS_ALLOW_ORIGIN: http://127.0.0.1:${STEADY_STAGING_PORT:-18080}
+      JWT_SECRET: ${STEADY_STAGING_JWT_SECRET:?Generate a separate staging JWT secret}
+      DATA_ENCRYPTION_KEY: ${STEADY_STAGING_ENCRYPTION_KEY:?Generate a separate staging encryption key}
+      DATABASE_DRIVER: postgres
+      POSTGRES_DSN: "postgres://steady_staging:${STEADY_STAGING_DB_PASSWORD:?Generate a staging database password}@postgres:5432/steady_chat_staging?sslmode=disable&TimeZone=UTC"
+      CACHE_DRIVER: memory
+      STORAGE_BACKEND: local
+      STORAGE_ROOT_DIR: /app/storage
+      GEOIP_PROVIDER: none
+      OTEL_ENABLED: "false"
+      STEADY_PORTAL_URL: https://ai.steadyllm.com/
+      STEADY_CONTACT_URL: https://www.steadyllm.com/contact/
+      TZ: UTC
+    ports:
+      - "127.0.0.1:${STEADY_STAGING_PORT:-18080}:8080"
+    volumes:
+      - app_storage:/app/storage
+      - app_data:/app/data
+    networks:
+      - staging
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: steady_staging
+      POSTGRES_PASSWORD: ${STEADY_STAGING_DB_PASSWORD:?Generate a staging database password}
+      POSTGRES_DB: steady_chat_staging
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U steady_staging -d steady_chat_staging"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    networks:
+      - staging
+
+volumes:
+  app_storage:
+  app_data:
+  postgres_data:
+
+networks:
+  staging:

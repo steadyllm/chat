@@ -1,0 +1,170 @@
+name: SteadyLLM staging image
+
+# Only this development branch and manual runs can publish the isolated
+# candidate tags. Never publish or replace production latest/version tags.
+on:
+  push:
+    branches:
+      - feature/subscription-quotas
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: steady-staging-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  postgres-quota:
+    name: PostgreSQL quota integration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: quota_ci
+          POSTGRES_PASSWORD: quota_ci_ephemeral_only
+          POSTGRES_DB: quota_ci
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U quota_ci -d quota_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Test concurrent billing with real PostgreSQL
+        env:
+          DEEIX_TEST_DATABASE_DSN: postgres://quota_ci:quota_ci_ephemeral_only@127.0.0.1:${{ job.services.postgres.ports[5432] }}/quota_ci?sslmode=disable&TimeZone=UTC
+        run: |
+          set -euo pipefail
+          test -n "$DEEIX_TEST_DATABASE_DSN"
+          go test -count=1 -p=2 -v ./internal/infra/persistence/postgres/billing -run 'Test.*Postgres'
+
+  build-and-smoke:
+    name: Build and verify (${{ matrix.arch }})
+    needs: postgres-quota
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    env:
+      COMPOSE_PROJECT_NAME: steady-staging-${{ github.run_id }}
+      LOCAL_IMAGE: steady-chat-staging:${{ github.sha }}
+      STEADY_STAGING_PORT: "18080"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v4
+      - name: Build candidate image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Dockerfile
+          platforms: linux/${{ matrix.arch }}
+          load: true
+          push: false
+          tags: ${{ env.LOCAL_IMAGE }}
+          build-args: |
+            GIT_COMMIT=${{ github.sha }}
+            REFRESH_CATALOG_SNAPSHOTS=false
+          cache-from: type=gha,scope=steady-staging-${{ matrix.arch }}
+          cache-to: type=gha,scope=steady-staging-${{ matrix.arch }},mode=min
+      - name: Prepare disposable staging credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          {
+            printf 'STEADY_CHAT_IMAGE=%s\n' "$LOCAL_IMAGE"
+            printf 'STEADY_STAGING_DB_PASSWORD=%s\n' "$(openssl rand -hex 24)"
+            printf 'STEADY_STAGING_JWT_SECRET=%s\n' "$(openssl rand -hex 32)"
+            printf 'STEADY_STAGING_ENCRYPTION_KEY=%s\n' "$(openssl rand -hex 32)"
+          } > "$RUNNER_TEMP/steady-staging.env"
+      - name: Boot isolated PostgreSQL and application
+        run: |
+          docker compose --env-file "$RUNNER_TEMP/steady-staging.env" -f deploy/docker-compose.staging.yml up -d
+      - name: Verify container HTTP and schema
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/staging-smoke.py --base-url http://127.0.0.1:$STEADY_STAGING_PORT --commit "$GITHUB_SHA"
+          columns=$(docker compose --env-file "$RUNNER_TEMP/steady-staging.env" -f deploy/docker-compose.staging.yml exec -T postgres psql -U steady_staging -d steady_chat_staging -At -v ON_ERROR_STOP=1 -c "
+            SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND (
+              (table_name = 'billing_plans' AND column_name = 'quota_policy_json') OR
+              (table_name = 'billing_accounts' AND column_name = 'quota_hour_anchor_at') OR
+              (table_name = 'billing_usage_reservations' AND column_name = 'quota_policy_json')
+            );")
+          test "$columns" = "3"
+          echo "PASS: quota migration columns present"
+      - name: Inspect isolated containers
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/steady-staging.env" ]; then
+            docker compose --env-file "$RUNNER_TEMP/steady-staging.env" -f deploy/docker-compose.staging.yml ps -a
+          fi
+      - name: Remove isolated containers and database
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f "$RUNNER_TEMP/steady-staging.env" ]; then
+            docker compose --env-file "$RUNNER_TEMP/steady-staging.env" -f deploy/docker-compose.staging.yml down --volumes --remove-orphans
+            rm -f "$RUNNER_TEMP/steady-staging.env"
+          fi
+      - name: Login to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish verified architecture candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          repository=$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')
+          candidate="ghcr.io/$repository:staging-$GITHUB_SHA-${{ matrix.arch }}"
+          docker tag "$LOCAL_IMAGE" "$candidate"
+          docker push "$candidate"
+
+  publish:
+    name: Publish verified multi-architecture candidate
+    needs: build-and-smoke
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish commit-specific manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          repository=$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')
+          candidate="ghcr.io/$repository:staging-$GITHUB_SHA"
+          docker buildx imagetools create -t "$candidate" "$candidate-amd64" "$candidate-arm64"
+          docker buildx imagetools inspect "$candidate"
+          printf 'Verified candidate: `%s`\n' "$candidate" >> "$GITHUB_STEP_SUMMARY"
