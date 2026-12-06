@@ -20267,6 +20267,9 @@
                 "appleTouchIcon180URL": {
                     "type": "string"
                 },
+                "contactURL": {
+                    "type": "string"
+                },
                 "description": {
                     "type": "string"
                 },
@@ -20289,6 +20292,9 @@
                     "type": "string"
                 },
                 "title": {
+                    "type": "string"
+                },
+                "userCenterURL": {
                     "type": "string"
                 }
             }

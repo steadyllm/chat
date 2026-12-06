@@ -324,6 +324,8 @@ branding:
   short_name: Example
   description: Example description
   logo_url: https://cdn.example.com/logo.svg
+  user_center_url: https://portal.example.com/account
+  contact_url: https://support.example.com/contact
   favicon_url: https://cdn.example.com/favicon.ico
   pwa_icon_192_url: https://cdn.example.com/icon-192.png
   pwa_icon_512_url: https://cdn.example.com/icon-512.png
@@ -339,6 +341,9 @@ branding:
 	if cfg.AppName != "Example Backend" || cfg.BrandTitle != "Example Chat" || cfg.BrandShortName != "Example" || cfg.BrandDescription != "Example description" {
 		t.Fatalf("unexpected branding text: %+v", cfg)
 	}
+	if cfg.BrandUserCenterURL != "https://portal.example.com/account" || cfg.BrandContactURL != "https://support.example.com/contact" {
+		t.Fatalf("unexpected branding menu links: %q, %q", cfg.BrandUserCenterURL, cfg.BrandContactURL)
+	}
 	if cfg.BrandLogoURL != "https://cdn.example.com/logo.svg" ||
 		cfg.BrandFaviconURL != "https://cdn.example.com/favicon.ico" ||
 		cfg.BrandPWAIcon192URL != "https://cdn.example.com/icon-192.png" ||
@@ -346,6 +351,30 @@ branding:
 		cfg.BrandPWAMaskableIcon512URL != "https://cdn.example.com/icon-maskable.png" ||
 		cfg.BrandAppleTouchIcon180URL != "https://cdn.example.com/apple-touch-icon.png" {
 		t.Fatalf("unexpected branding assets: %+v", cfg)
+	}
+}
+
+func TestLoadSteadyMenuLinkDefaultsAndOverrides(t *testing.T) {
+	cleanupConfigEnv(t)
+	chdir(t, t.TempDir())
+
+	cfg := Load()
+	if cfg.BrandUserCenterURL != "https://ai.steadyllm.com/" || cfg.BrandContactURL != "https://www.steadyllm.com/contact/" {
+		t.Fatalf("unexpected default menu links: %q, %q", cfg.BrandUserCenterURL, cfg.BrandContactURL)
+	}
+
+	t.Setenv("STEADY_PORTAL_URL", " https://portal.example.com/account ")
+	t.Setenv("STEADY_CONTACT_URL", "https://support.example.com/help")
+	cfg = Load()
+	if cfg.BrandUserCenterURL != "https://portal.example.com/account" || cfg.BrandContactURL != "https://support.example.com/help" {
+		t.Fatalf("unexpected menu overrides: %q, %q", cfg.BrandUserCenterURL, cfg.BrandContactURL)
+	}
+
+	t.Setenv("STEADY_PORTAL_URL", "javascript:alert(1)")
+	t.Setenv("STEADY_CONTACT_URL", "https://user:password@support.example.com/")
+	cfg = Load()
+	if cfg.BrandUserCenterURL != defaultUserCenterURL || cfg.BrandContactURL != defaultContactURL {
+		t.Fatalf("unsafe menu overrides accepted: %q, %q", cfg.BrandUserCenterURL, cfg.BrandContactURL)
 	}
 }
 
@@ -393,6 +422,8 @@ func cleanupConfigEnv(t *testing.T) {
 	t.Helper()
 	keys := []string{
 		"CONFIG_FILE",
+		"STEADY_PORTAL_URL",
+		"STEADY_CONTACT_URL",
 		"APP_ENV",
 		"FRONTEND_DIST_DIR",
 		"STORAGE_ROOT_DIR",

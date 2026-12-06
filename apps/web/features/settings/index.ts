@@ -13,7 +13,6 @@ export {
 export { useFontSizePreference } from "@/features/settings/utils/font-size";
 export type { SendShortcut } from "@/features/settings/types/settings";
 export { AppSettingsPanel } from "@/features/settings/components/app-settings-panel";
-export { SettingsAbout } from "@/features/settings/components/sections/about/settings-about";
 export { SettingsAccount } from "@/features/settings/components/sections/account/settings-account";
 export { SettingsChat } from "@/features/settings/components/sections/chat/settings-chat";
 export { ProviderImportPage } from "@/features/settings/components/provider-import-page";

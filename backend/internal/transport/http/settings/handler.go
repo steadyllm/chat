@@ -212,6 +212,8 @@ func brandingResponse(cfg config.Config) BrandingResponse {
 		ShortName:             cfg.BrandShortName,
 		Description:           cfg.BrandDescription,
 		LogoURL:               cfg.BrandLogoURL,
+		UserCenterURL:         cfg.BrandUserCenterURL,
+		ContactURL:            cfg.BrandContactURL,
 		FaviconURL:            cfg.BrandFaviconURL,
 		PWAIcon192URL:         cfg.BrandPWAIcon192URL,
 		PWAIcon512URL:         cfg.BrandPWAIcon512URL,

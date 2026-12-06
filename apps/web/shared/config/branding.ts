@@ -6,6 +6,8 @@ export const DEFAULT_BRANDING: BrandingDTO = {
   shortName: "DEEIX",
   description: "DEEIX Chat is a multi-model AI conversation system.",
   logoURL: "",
+  userCenterURL: "https://ai.steadyllm.com/",
+  contactURL: "https://www.steadyllm.com/contact/",
   faviconURL: "/favicon.ico",
   pwaIcon192URL: pwaAsset("/pwa/icon-192.png"),
   pwaIcon512URL: pwaAsset("/pwa/icon-512.png"),

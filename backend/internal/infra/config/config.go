@@ -20,6 +20,8 @@ import (
 const (
 	defaultAppName                      = "DEEIX Chat"
 	defaultBrandTitle                   = "DEEIX Chat"
+	defaultUserCenterURL                = "https://ai.steadyllm.com/"
+	defaultContactURL                   = "https://www.steadyllm.com/contact/"
 	defaultBrandShortName               = "DEEIX"
 	defaultBrandDescription             = "DEEIX Chat is a multi-model AI conversation system."
 	defaultBrandFaviconURL              = "/favicon.ico"
@@ -266,6 +268,8 @@ type yamlConfig struct {
 		ShortName             string `yaml:"short_name"`
 		Description           string `yaml:"description"`
 		LogoURL               string `yaml:"logo_url"`
+		UserCenterURL         string `yaml:"user_center_url"`
+		ContactURL            string `yaml:"contact_url"`
 		FaviconURL            string `yaml:"favicon_url"`
 		PWAIcon192URL         string `yaml:"pwa_icon_192_url"`
 		PWAIcon512URL         string `yaml:"pwa_icon_512_url"`
@@ -374,6 +378,8 @@ type Config struct {
 	BrandShortName             string
 	BrandDescription           string
 	BrandLogoURL               string
+	BrandUserCenterURL         string
+	BrandContactURL            string
 	BrandFaviconURL            string
 	BrandPWAIcon192URL         string
 	BrandPWAIcon512URL         string
@@ -631,6 +637,8 @@ func Load() Config {
 		BrandShortName:               valueOrDefault(yc.Branding.ShortName, defaultBrandShortName),
 		BrandDescription:             valueOrDefault(yc.Branding.Description, defaultBrandDescription),
 		BrandLogoURL:                 strings.TrimSpace(yc.Branding.LogoURL),
+		BrandUserCenterURL:           safeBrandLinkURL(envOrNonEmpty("STEADY_PORTAL_URL", yc.Branding.UserCenterURL, defaultUserCenterURL), defaultUserCenterURL),
+		BrandContactURL:              safeBrandLinkURL(envOrNonEmpty("STEADY_CONTACT_URL", yc.Branding.ContactURL, defaultContactURL), defaultContactURL),
 		BrandFaviconURL:              valueOrDefault(yc.Branding.FaviconURL, defaultBrandFaviconURL),
 		BrandPWAIcon192URL:           valueOrDefault(yc.Branding.PWAIcon192URL, defaultBrandPWAIcon192URL),
 		BrandPWAIcon512URL:           valueOrDefault(yc.Branding.PWAIcon512URL, defaultBrandPWAIcon512URL),
@@ -1018,6 +1026,18 @@ func envOr(envKey string, yamlVal string, defaultVal string) string {
 		return yamlVal
 	}
 	return defaultVal
+}
+
+// safeBrandLinkURL keeps optional navigation links usable even if an operator
+// mistypes the setting. The links are public destinations, never API endpoints.
+func safeBrandLinkURL(raw, fallback string) string {
+	value := strings.TrimSpace(raw)
+	parsed, err := url.Parse(value)
+	if err != nil || parsed == nil || parsed.Hostname() == "" || parsed.User != nil ||
+		(parsed.Scheme != "https" && parsed.Scheme != "http") || strings.Contains(value, "\\") {
+		return fallback
+	}
+	return value
 }
 
 func valueOrDefault(value string, defaultValue string) string {

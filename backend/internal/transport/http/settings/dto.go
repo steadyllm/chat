@@ -59,6 +59,8 @@ type BrandingResponse struct {
 	ShortName             string `json:"shortName"`
 	Description           string `json:"description"`
 	LogoURL               string `json:"logoURL"`
+	UserCenterURL         string `json:"userCenterURL,omitempty"`
+	ContactURL            string `json:"contactURL,omitempty"`
 	FaviconURL            string `json:"faviconURL"`
 	PWAIcon192URL         string `json:"pwaIcon192URL"`
 	PWAIcon512URL         string `json:"pwaIcon512URL"`

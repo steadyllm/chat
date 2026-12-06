@@ -12,3 +12,8 @@ export async function openExternal(url: string): Promise<void> {
   }
   window.open(url, "_blank", "noopener,noreferrer");
 }
+
+/** Intercept a native anchor only in the desktop shell. Browser anchors keep their native behavior. */
+export function openExternalInDesktop(url: string): Promise<void> | null {
+  return isDesktopApp() ? openExternal(url) : null;
+}

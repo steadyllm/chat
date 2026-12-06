@@ -1422,6 +1422,8 @@ definitions:
     properties:
       appleTouchIcon180URL:
         type: string
+      contactURL:
+        type: string
       description:
         type: string
       faviconURL:
@@ -1437,6 +1439,8 @@ definitions:
       shortName:
         type: string
       title:
+        type: string
+      userCenterURL:
         type: string
     required:
     - appleTouchIcon180URL

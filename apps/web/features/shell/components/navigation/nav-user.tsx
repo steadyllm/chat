@@ -1,12 +1,14 @@
 "use client";
 
 import {
+  ArrowUpRight,
   Check,
   ChevronDown,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import * as React from "react";
+import { toast } from "sonner";
 
 import {
   Avatar,
@@ -36,9 +38,13 @@ import {
 import { SpinnerLabel } from "@/components/ui/spinner";
 import { NavDesktopDownload } from "@/features/shell/components/navigation/nav-desktop-download";
 import { useShellUserMenuActions } from "@/features/shell/hooks/use-shell-user-menu-actions";
+import { resolveUserMenuLink } from "@/features/shell/model/user-menu-links";
 import { APP_LOCALE_LABELS, APP_LOCALES } from "@/i18n/config";
 import { dispatchOpenAnnouncements, getAnnouncementUnread, subscribeAnnouncementUnreadChanged } from "@/entities/announcement";
 import { FeatureGate } from "@/shared/capabilities";
+import { DEFAULT_BRANDING } from "@/shared/config/branding";
+import { useBranding } from "@/shared/config/branding-provider";
+import { openExternalInDesktop } from "@/shared/platform/desktop-open";
 
 export function NavUser({
   user,
@@ -52,6 +58,9 @@ export function NavUser({
 }) {
   const t = useTranslations("common.navigation");
   const router = useRouter();
+  const branding = useBranding();
+  const userCenterURL = resolveUserMenuLink(branding.userCenterURL, DEFAULT_BRANDING.userCenterURL);
+  const contactURL = resolveUserMenuLink(branding.contactURL, DEFAULT_BRANDING.contactURL);
   const { locale, loggingOut, savingLocale, onLogout, onLocaleSelect } = useShellUserMenuActions();
   const [open, setOpen] = React.useState(false);
   const [hasUnreadAnnouncement, setHasUnreadAnnouncement] = React.useState(() => getAnnouncementUnread());
@@ -76,6 +85,16 @@ export function NavUser({
     skipTriggerFocusRef.current = true;
     setOpen(false);
   }, []);
+
+  // Browser anchors keep their native navigation behavior. In Tauri, open
+  // public sites in the system browser instead of navigating the app webview.
+  const openDesktopLink = (url: string) => (event: React.MouseEvent<HTMLAnchorElement>) => {
+    const opening = openExternalInDesktop(url);
+    if (!opening) return;
+    event.preventDefault();
+    closeAfterExternalOpen();
+    void opening.catch(() => toast.error(t("externalLinkFailed")));
+  };
 
   const openAnnouncementsFromMenu = React.useCallback((event: Event) => {
     event.preventDefault();
@@ -171,6 +190,28 @@ export function NavUser({
                 </DropdownMenuItem>
               </DropdownMenuGroup>
             </FeatureGate>
+            {userCenterURL || contactURL ? (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuGroup>
+                  {userCenterURL ? (
+                    <DropdownMenuItem asChild onSelect={closeAfterExternalOpen}>
+                      <a href={userCenterURL} rel="noreferrer" onClick={openDesktopLink(userCenterURL)}>
+                        <span className="min-w-0 flex-1 truncate">{t("returnToUserCenter")}</span>
+                      </a>
+                    </DropdownMenuItem>
+                  ) : null}
+                  {contactURL ? (
+                    <DropdownMenuItem asChild onSelect={closeAfterExternalOpen}>
+                      <a href={contactURL} target="_blank" rel="noopener noreferrer" onClick={openDesktopLink(contactURL)}>
+                        <span className="min-w-0 flex-1 truncate">{t("contact")}</span>
+                        <DropdownMenuItemIcon icon={ArrowUpRight} className="ml-auto text-muted-foreground" />
+                      </a>
+                    </DropdownMenuItem>
+                  ) : null}
+                </DropdownMenuGroup>
+              </>
+            ) : null}
             {/* Outside the billing gate: servers without billing still offer the download. */}
             <NavDesktopDownload onOpenPage={closeAfterExternalOpen} />
             <DropdownMenuSeparator />

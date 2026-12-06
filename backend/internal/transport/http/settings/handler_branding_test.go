@@ -18,6 +18,8 @@ func TestGetBrandingReturnsRuntimeConfig(t *testing.T) {
 		BrandShortName:             "Example",
 		BrandDescription:           "Example description",
 		BrandLogoURL:               "https://cdn.example.com/logo.svg",
+		BrandUserCenterURL:         "https://portal.example.com/account",
+		BrandContactURL:            "https://support.example.com/contact",
 		BrandFaviconURL:            "https://cdn.example.com/favicon.ico",
 		BrandPWAIcon192URL:         "https://cdn.example.com/icon-192.png",
 		BrandPWAIcon512URL:         "https://cdn.example.com/icon-512.png",
@@ -42,7 +44,8 @@ func TestGetBrandingReturnsRuntimeConfig(t *testing.T) {
 	if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
 		t.Fatalf("decode response: %v", err)
 	}
-	if body.Data.Title != "Example Chat" || body.Data.LogoURL != "https://cdn.example.com/logo.svg" {
+	if body.Data.Title != "Example Chat" || body.Data.LogoURL != "https://cdn.example.com/logo.svg" ||
+		body.Data.UserCenterURL != "https://portal.example.com/account" || body.Data.ContactURL != "https://support.example.com/contact" {
 		t.Fatalf("unexpected branding response: %+v", body.Data)
 	}
 }

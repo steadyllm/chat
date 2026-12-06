@@ -20274,6 +20274,9 @@ const docTemplate = `{
                 "appleTouchIcon180URL": {
                     "type": "string"
                 },
+                "contactURL": {
+                    "type": "string"
+                },
                 "description": {
                     "type": "string"
                 },
@@ -20296,6 +20299,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "title": {
+                    "type": "string"
+                },
+                "userCenterURL": {
                     "type": "string"
                 }
             }

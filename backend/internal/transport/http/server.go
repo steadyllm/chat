@@ -338,6 +338,13 @@ func registerFrontendStatic(engine *gin.Engine, distDir string, log *zap.Logger)
 
 	engine.NoRoute(func(c *gin.Context) {
 		requestPath := cleanFrontendPath(c.Request.URL.Path)
+		// Retire the public About page even when an older static export is mounted.
+		// Keep the administrator's /admin/about route and Next RSC redirect data intact.
+		if requestPath == "/settings/about" || requestPath == "/settings/about.html" || requestPath == "/settings/about/index.html" {
+			c.Header("Cache-Control", "no-store")
+			c.Redirect(http.StatusTemporaryRedirect, "/settings/general")
+			return
+		}
 		if isBackendOnlyPath(requestPath) {
 			response.ErrorWithCode(c, http.StatusNotFound, response.CodeResourceNotFound)
 			return

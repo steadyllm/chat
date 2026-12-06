@@ -126,7 +126,7 @@ Next.js 的 route group（`(app)`、`(auth)`、`(project)`、`(shell)`）只用�
 | `/settings/chat` | 对话偏好 |
 | `/settings/subscription` | 订阅与用量 |
 | `/settings/account` | 账户与身份源 |
-| `/settings/about` | 产品信息 |
+| `/settings/about` | 兼容旧链接，跳转至通用设置 |
 | `/admin` | 管理后台首页 |
 | `/admin/about` | 版本信息和更新检查 |
 | `/admin/announcements` | 公告管理 |

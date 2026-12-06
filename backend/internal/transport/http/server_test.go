@@ -72,6 +72,38 @@ func TestFrontendStaticFallbackServesExportedPage(t *testing.T) {
 	}
 }
 
+func TestFrontendStaticRedirectsRetiredUserAbout(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	root := t.TempDir()
+	for _, name := range []string{"settings/about.html", "admin/about.html"} {
+		file := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(name), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	engine := gin.New()
+	registerFrontendStatic(engine, root, nil)
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		for _, requestPath := range []string{"/settings/about", "/settings/about/", "/settings/about.html", "/settings/about/index.html"} {
+			recorder := httptest.NewRecorder()
+			engine.ServeHTTP(recorder, httptest.NewRequest(method, requestPath, nil))
+			if recorder.Code != http.StatusTemporaryRedirect || recorder.Header().Get("Location") != "/settings/general" || recorder.Header().Get("Cache-Control") != "no-store" {
+				t.Fatalf("%s %s: unexpected redirect status=%d location=%q cache=%q", method, requestPath, recorder.Code, recorder.Header().Get("Location"), recorder.Header().Get("Cache-Control"))
+			}
+		}
+	}
+
+	recorder := httptest.NewRecorder()
+	engine.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/admin/about", nil))
+	if recorder.Code != http.StatusOK || strings.TrimSpace(recorder.Body.String()) != "admin/about.html" {
+		t.Fatalf("admin About should be retained: %d %q", recorder.Code, recorder.Body.String())
+	}
+}
+
 func TestFrontendStaticRevalidatesNextExportData(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	root := t.TempDir()

@@ -582,11 +582,13 @@ export interface BrandingResponse {
   pwaIcon192URL: string;
   pwaIcon512URL: string;
   pwaMaskableIcon512URL: string;
+  contactURL?: string;
   description: string;
   faviconURL: string;
   logoURL: string;
   shortName: string;
   title: string;
+  userCenterURL?: string;
 }
 
 export interface BrandingResponseDoc {
