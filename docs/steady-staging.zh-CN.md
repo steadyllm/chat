@@ -1,22 +1,32 @@
-# SteadyLLM 镜像与 staging 验收
+# SteadyLLM 镜像与 staging 验收（本地构建）
 
-## 发布门禁
+## 发布策略
 
-仓库的 [SteadyLLM staging image](https://github.com/steadyllm/chat/actions/workflows/steady-staging.yml) 工作流由 `feature/subscription-quotas` 分支的推送触发，也可手动运行。先使用临时 pgvector/PostgreSQL 数据库执行实际并发计费集成测试，再分别构建和启动 amd64、arm64 镜像。各架构通过 HTTP、版本、品牌链接、静态页面、旧关于地址重定向和额度数据库字段检查后，发布该架构镜像；两个架构都通过后才创建多架构候选清单。
+由于 GitHub Actions 费用限制，本仓库不使用 GitHub Actions 构建、测试或发布镜像。原工作流均归档至 `.github/workflows-disabled/`，不应恢复至 `.github/workflows/`，也不应重新运行历史 Actions 任务。同步上游 DEEIX 更新时要检查是否重新引入了活动工作流。
 
-候选标签为 `ghcr.io/steadyllm/chat:staging-<完整提交 SHA>`，不改动 `latest` 或上游的版本镜像。GHCR 包如果不是公开可读，需要使用有读取该包权限的凭据登录。以 Actions 的实际成功状态及镜像摘要为准，不要仅根据提交号认定已经发布。
+本地测试通过后，在自己的 Mac 或独立服务器上使用现有 Dockerfile 构建镜像。不要推送或覆盖生产 `latest` 镜像。
+
+```bash
+git status --short
+COMMIT=$(git rev-parse HEAD)
+IMAGE="steadyllm/chat:staging-$COMMIT"
+docker build --build-arg GIT_COMMIT="$COMMIT" \
+  --build-arg REFRESH_CATALOG_SNAPSHOTS=false \
+  -t "$IMAGE" .
+```
+
+构建使用当前机器的原生架构。如需在不同架构的服务器部署，请在该架构服务器上构建，或在本地使用 Docker Buildx 交叉构建。
 
 ## 独立的测试部署
 
-工作流使用临时 runner、单独的 Compose 项目、PostgreSQL 数据库和存储卷。没有读取生产配置，不访问生产数据库，不使用真实模型密钥或发起付费模型调用；验收后自动清理临时资源。真实浏览器和外部模型联调仍需在专用测试主机完成。
+使用单独的 Compose 项目、PostgreSQL 数据库和存储卷。不要读取生产配置，不访问生产数据库，不使用真实模型密钥或发起付费模型调用。
 
-如需在本机或独立服务器上运行已通过的候选镜像，从仓库根目录执行以下命令（先将 IMAGE_TAG 替换为已成功发布的标签）：
+从仓库根目录执行（复用上面的 IMAGE 和 COMMIT；仅在首次创建测试环境时生成密钥）：
 
 ```bash
 umask 077
-IMAGE_TAG=staging-REPLACE_WITH_VERIFIED_FULL_SHA
 {
-  printf 'STEADY_CHAT_IMAGE=ghcr.io/steadyllm/chat:%s\n' "$IMAGE_TAG"
+  printf 'STEADY_CHAT_IMAGE=%s\n' "$IMAGE"
   printf 'STEADY_STAGING_DB_PASSWORD=%s\n' "$(openssl rand -hex 24)"
   printf 'STEADY_STAGING_JWT_SECRET=%s\n' "$(openssl rand -hex 32)"
   printf 'STEADY_STAGING_ENCRYPTION_KEY=%s\n' "$(openssl rand -hex 32)"
@@ -30,8 +40,16 @@ docker compose --env-file /tmp/steady-chat-staging.env \
 
 ```bash
 python3 scripts/staging-smoke.py --base-url http://127.0.0.1:18080 \
-  --commit "${IMAGE_TAG#staging-}"
+  --commit "$COMMIT"
 ```
+
+真实 PostgreSQL 计费并发测试可使用独立的、可丢弃的测试数据库，设置 `DEEIX_TEST_DATABASE_DSN` 后在 backend 目录运行：
+
+```bash
+go test -count=1 -p=2 -v ./internal/infra/persistence/postgres/billing -run 'Test.*Postgres'
+```
+
+不要将该变量指向生产数据库。真实浏览器和外部模型联调仍需在专用测试主机完成。
 
 停止该环境（保留测试数据）：
 
