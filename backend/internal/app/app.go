@@ -302,6 +302,17 @@ func NewAppWithOptions(opts Options) (*App, error) {
 	paymentCheckoutService := billing.NewPaymentCheckoutService(stripepayment.New(cfg.StrictOutboundPolicy()), epaypayment.New())
 	billingHandler := billinghttp.NewHandler(billingService, settingsService, runtimeCfg, officialPricingService, paymentCheckoutService)
 	billingModule := billinghttp.NewModule(billingHandler)
+	var billingIntegration *billinghttp.IntegrationHandler
+	if !cfg.LocalMode {
+		integrationToken := os.Getenv("BILLING_INTEGRATION_TOKEN")
+		if integrationToken != "" && (integrationToken == cfg.JWTSecret || integrationToken == cfg.DataEncryptionKey || integrationToken == cfg.MCPUserContextSecret) {
+			return nil, errors.New("BILLING_INTEGRATION_TOKEN must be independent of other credentials")
+		}
+		billingIntegration, err = billinghttp.NewIntegrationHandler(billing.NewIntegrationService(billingService, billingRepo), integrationToken)
+		if err != nil {
+			return nil, err
+		}
+	}
 	// 对象存储工厂由组合根显式注入，避免服务实例依赖进程级可变状态。
 	objectStoreProvider := appstorage.NewRuntimeProvider(runtimeCfg, objectstorage.New)
 	// 抽取引擎工厂由组合根显式注入；具体客户端构造为 nil 时必须返回 nil 接口，避免 typed-nil 绕过判空。
@@ -543,26 +554,27 @@ func NewAppWithOptions(opts Options) (*App, error) {
 	personalProviderHandler.SetUserLabelResolver(adminService)
 	personalProviderModule := personalproviderhttp.NewModule(personalProviderHandler, rateLimiter)
 	engine, err := platformhttp.NewEngine(runtimeCfg, log, platformhttp.Modules{
-		Auth:              authModule,
-		AuthService:       authService,
-		Channel:           channelModule,
-		Conversation:      conversationModule,
-		MCP:               mcpModule,
-		Memory:            memoryModule,
-		Billing:           billingModule,
-		Admin:             adminModule,
-		ContentModeration: contentModerationModule,
-		Announcement:      announcementModule,
-		PromptPreset:      promptPresetModule,
-		Skill:             skillModule,
-		UIComponent:       uiComponentModule,
-		KnowledgeBase:     knowledgeBaseModule,
-		Settings:          settingsModule,
-		UserSettings:      userSettingsModule,
-		User:              userModule,
-		PersonalProvider:  personalProviderModule,
-		Shutdown:          shutdownSignal,
-		ErrorRecorder:     errorLogService,
+		Auth:               authModule,
+		AuthService:        authService,
+		Channel:            channelModule,
+		Conversation:       conversationModule,
+		MCP:                mcpModule,
+		Memory:             memoryModule,
+		Billing:            billingModule,
+		BillingIntegration: billingIntegration,
+		Admin:              adminModule,
+		ContentModeration:  contentModerationModule,
+		Announcement:       announcementModule,
+		PromptPreset:       promptPresetModule,
+		Skill:              skillModule,
+		UIComponent:        uiComponentModule,
+		KnowledgeBase:      knowledgeBaseModule,
+		Settings:           settingsModule,
+		UserSettings:       userSettingsModule,
+		User:               userModule,
+		PersonalProvider:   personalProviderModule,
+		Shutdown:           shutdownSignal,
+		ErrorRecorder:      errorLogService,
 		StartupLog: func(log *zap.Logger) {
 			if log == nil || bootstrapSuperAdmin == nil {
 				return

@@ -28,3 +28,8 @@ var (
 	errPaymentReturnURLInvalid     = apperr.New("payment.return_url_invalid", "payment return url is invalid")
 	errPaymentReturnURLCrossOrigin = apperr.New("payment.return_url_cross_origin", "payment return url must use the configured public web origin")
 )
+
+// External billing integration errors.
+var (
+	errIntegrationUnauthorized = apperr.New("integration.unauthorized", "invalid integration credentials")
+)

@@ -297,6 +297,9 @@ func (r *Repo) ReplaceSubscription(ctx context.Context, item *domainbilling.Subs
 		return nil
 	}
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockSubscriptionTimeline(tx, item.UserID); err != nil {
+			return err
+		}
 		if err := tx.Model(&models.Subscription{}).
 			Where("user_id = ? AND status = ?", item.UserID, "active").
 			Updates(map[string]any{
@@ -2567,6 +2570,9 @@ type subscriptionTimelineGrantRequest struct {
 func grantSubscriptionOnTimeline(tx *gorm.DB, input subscriptionTimelineGrantRequest) (*models.Subscription, error) {
 	if input.UserID == 0 || input.Plan.ID == 0 || input.Price.ID == 0 || input.Duration <= 0 {
 		return nil, repository.ErrInvalidInput
+	}
+	if err := lockSubscriptionTimeline(tx, input.UserID); err != nil {
+		return nil, err
 	}
 	now := input.StartAt
 	if now.IsZero() {

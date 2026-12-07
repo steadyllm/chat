@@ -51,6 +51,7 @@ func Models() []any {
 		&models.BillingPrice{},
 		&models.Subscription{},
 		&models.PaymentOrder{},
+		&models.ExternalBillingOrder{},
 		&models.BillingAccount{},
 		&models.BalanceTransaction{},
 		&models.UsageReservation{},

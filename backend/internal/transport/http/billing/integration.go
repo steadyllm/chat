@@ -1,0 +1,255 @@
+package billing
+
+import (
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	appbilling "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/billing"
+	domain "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/domain/billing"
+	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/shared/response"
+	"github.com/gin-gonic/gin"
+)
+
+// IntegrationHandler has an independent service credential. It does not create
+// a user session, grant an admin role, or accept normal access/refresh tokens.
+type IntegrationHandler struct {
+	service   *appbilling.IntegrationService
+	tokenHash [sha256.Size]byte
+}
+
+// NewIntegrationHandler returns nil when the integration is disabled. A configured
+// credential must be 32 random bytes represented as 64 hex characters.
+func NewIntegrationHandler(service *appbilling.IntegrationService, token string) (*IntegrationHandler, error) {
+	if token == "" {
+		return nil, nil
+	}
+	decoded, err := hex.DecodeString(token)
+	if err != nil || len(decoded) != 32 || service == nil {
+		return nil, errors.New("BILLING_INTEGRATION_TOKEN must be 64 hex characters and integration service must be configured")
+	}
+	return &IntegrationHandler{service: service, tokenHash: sha256.Sum256([]byte(token))}, nil
+}
+
+func (h *IntegrationHandler) authorize(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	headers := c.Request.Header.Values("Authorization")
+	if len(headers) != 1 || !strings.HasPrefix(headers[0], "Bearer ") {
+		response.ErrorFrom(c, http.StatusUnauthorized, errIntegrationUnauthorized)
+		c.Abort()
+		return
+	}
+	candidate := sha256.Sum256([]byte(strings.TrimPrefix(headers[0], "Bearer ")))
+	if subtle.ConstantTimeCompare(candidate[:], h.tokenHash[:]) != 1 {
+		response.ErrorFrom(c, http.StatusUnauthorized, errIntegrationUnauthorized)
+		c.Abort()
+		return
+	}
+	c.Next()
+}
+
+func (h *IntegrationHandler) RegisterRoutes(group *gin.RouterGroup) {
+	if h == nil {
+		return
+	}
+	group.Use(h.authorize)
+	group.GET("/plans", h.plans)
+	group.GET("/users/resolve", h.resolveUser)
+	group.GET("/users/:id/billing", h.userBilling)
+	group.POST("/subscriptions", h.subscription)
+	group.POST("/topups", h.topup)
+	group.GET("/orders/:order_no", h.order)
+}
+
+func integrationError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, appbilling.ErrIntegrationInvalidInput):
+		response.ErrorFrom(c, http.StatusBadRequest, appbilling.ErrIntegrationInvalidInput)
+	case errors.Is(err, appbilling.ErrIntegrationNotFound):
+		response.ErrorFrom(c, http.StatusNotFound, appbilling.ErrIntegrationNotFound)
+	case errors.Is(err, appbilling.ErrIntegrationConflict):
+		response.ErrorFrom(c, http.StatusConflict, appbilling.ErrIntegrationConflict)
+	case errors.Is(err, appbilling.ErrIntegrationMode):
+		response.ErrorFrom(c, http.StatusConflict, appbilling.ErrIntegrationMode)
+	case errors.Is(err, appbilling.ErrIntegrationInactive):
+		response.ErrorFrom(c, http.StatusConflict, appbilling.ErrIntegrationInactive)
+	case errors.Is(err, appbilling.ErrIntegrationIdentityChanged):
+		response.ErrorFrom(c, http.StatusConflict, appbilling.ErrIntegrationIdentityChanged)
+	case errors.Is(err, appbilling.ErrIntegrationOverflow):
+		response.ErrorFrom(c, http.StatusConflict, appbilling.ErrIntegrationOverflow)
+	default:
+		response.InternalError(c, err)
+	}
+}
+
+// A small, strict JSON contract prevents unknown fields and trailing values from
+// silently changing the meaning of a paid external order.
+func decodeIntegrationRequest(c *gin.Context, target any) bool {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
+	decoder := json.NewDecoder(c.Request.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(target); err != nil {
+		response.ErrorFrom(c, http.StatusBadRequest, appbilling.ErrIntegrationInvalidInput)
+		return false
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		response.ErrorFrom(c, http.StatusBadRequest, appbilling.ErrIntegrationInvalidInput)
+		return false
+	}
+	return true
+}
+
+func (h *IntegrationHandler) plans(c *gin.Context) {
+	mode, plans, err := h.service.Plans(c.Request.Context())
+	if err != nil {
+		integrationError(c, err)
+		return
+	}
+	response.Success(c, gin.H{"mode": mode, "topupEnabled": mode == "period" || mode == "usage", "plans": toPlanListResponse(plans)})
+}
+
+func (h *IntegrationHandler) resolveUser(c *gin.Context) {
+	user, err := h.service.ResolveUser(c.Request.Context(), c.Query("provider"), c.Query("subject"))
+	if err != nil {
+		integrationError(c, err)
+		return
+	}
+	response.Success(c, toIntegrationUser(user))
+}
+
+func (h *IntegrationHandler) userBilling(c *gin.Context) {
+	userID, err := strconv.ParseUint(c.Param("id"), 10, strconv.IntSize)
+	if err != nil || userID == 0 {
+		integrationError(c, appbilling.ErrIntegrationInvalidInput)
+		return
+	}
+	view, err := h.service.UserBilling(c.Request.Context(), uint(userID))
+	if err != nil {
+		integrationError(c, err)
+		return
+	}
+	response.Success(c, gin.H{
+		"user":                toIntegrationUser(view.User),
+		"overview":            toBillingOverviewResponse(view.Overview),
+		"currentSubscription": toIntegrationSubscription(view.CurrentSubscription),
+	})
+}
+
+type integrationTopupRequest struct {
+	ExternalOrderNo  string `json:"externalOrderNo"`
+	UserID           uint   `json:"userID"`
+	CreditNanousd    int64  `json:"creditNanousd"`
+	IdentityProvider string `json:"identityProvider"`
+	IdentitySubject  string `json:"identitySubject"`
+}
+
+type integrationSubscriptionRequest struct {
+	ExternalOrderNo  string `json:"externalOrderNo"`
+	UserID           uint   `json:"userID"`
+	PriceID          uint   `json:"priceID"`
+	Cycles           int    `json:"cycles"`
+	IdentityProvider string `json:"identityProvider"`
+	IdentitySubject  string `json:"identitySubject"`
+}
+
+func (h *IntegrationHandler) topup(c *gin.Context) {
+	var req integrationTopupRequest
+	if !decodeIntegrationRequest(c, &req) {
+		return
+	}
+	h.fulfill(c, domain.ExternalOrderInput{
+		ExternalOrderNo: req.ExternalOrderNo, Kind: domain.ExternalOrderTopup, UserID: req.UserID, CreditNanousd: req.CreditNanousd,
+		IdentityProvider: req.IdentityProvider, IdentitySubject: req.IdentitySubject,
+	})
+}
+
+func (h *IntegrationHandler) subscription(c *gin.Context) {
+	var req integrationSubscriptionRequest
+	if !decodeIntegrationRequest(c, &req) {
+		return
+	}
+	h.fulfill(c, domain.ExternalOrderInput{
+		ExternalOrderNo: req.ExternalOrderNo, Kind: domain.ExternalOrderSubscription, UserID: req.UserID, PriceID: req.PriceID, Cycles: req.Cycles,
+		IdentityProvider: req.IdentityProvider, IdentitySubject: req.IdentitySubject,
+	})
+}
+
+func (h *IntegrationHandler) fulfill(c *gin.Context, input domain.ExternalOrderInput) {
+	if !input.Valid() {
+		integrationError(c, appbilling.ErrIntegrationInvalidInput)
+		return
+	}
+	order, err := h.service.Fulfill(c.Request.Context(), input)
+	if err != nil {
+		integrationError(c, err)
+		return
+	}
+	response.Success(c, toIntegrationReceipt(order))
+}
+
+func (h *IntegrationHandler) order(c *gin.Context) {
+	order, err := h.service.Order(c.Request.Context(), c.Param("order_no"))
+	if err != nil {
+		integrationError(c, err)
+		return
+	}
+	response.Success(c, toIntegrationReceipt(order))
+}
+
+type integrationSubscriptionResponse struct {
+	PlanID    *uint      `json:"planID"`
+	PlanName  string     `json:"planName"`
+	Tier      string     `json:"tier"`
+	Status    string     `json:"status"`
+	ExpiresAt *time.Time `json:"expiresAt"`
+}
+
+func toIntegrationSubscription(item *appbilling.UserSubscriptionSnapshot) *integrationSubscriptionResponse {
+	if item == nil {
+		return nil
+	}
+	return &integrationSubscriptionResponse{PlanID: item.PlanID, PlanName: item.PlanName, Tier: item.Tier, Status: item.Status, ExpiresAt: item.ExpiresAt}
+}
+
+type integrationUserResponse struct {
+	UserID uint   `json:"userID"`
+	Status string `json:"status"`
+}
+
+func toIntegrationUser(user *domain.IntegrationUser) integrationUserResponse {
+	return integrationUserResponse{UserID: user.UserID, Status: user.Status}
+}
+
+type integrationReceiptResponse struct {
+	ExternalOrderNo        string     `json:"externalOrderNo"`
+	Kind                   string     `json:"kind"`
+	UserID                 uint       `json:"userID"`
+	PriceID                uint       `json:"priceID,omitempty"`
+	Cycles                 int        `json:"cycles,omitempty"`
+	CreditNanousd          int64      `json:"creditNanousd,omitempty"`
+	Status                 string     `json:"status"`
+	PlanID                 uint       `json:"planID,omitempty"`
+	SubscriptionID         uint       `json:"subscriptionID,omitempty"`
+	GrantedDurationSeconds int64      `json:"grantedDurationSeconds,omitempty"`
+	SubscriptionStartAt    *time.Time `json:"subscriptionStartAt,omitempty"`
+	SubscriptionEndAt      *time.Time `json:"subscriptionEndAt,omitempty"`
+	BalanceTransactionID   uint       `json:"balanceTransactionID,omitempty"`
+	BalanceAfterNanousd    *int64     `json:"balanceAfterNanousd,omitempty"`
+	FulfilledAt            time.Time  `json:"fulfilledAt"`
+}
+
+func toIntegrationReceipt(order *domain.ExternalOrderReceipt) integrationReceiptResponse {
+	return integrationReceiptResponse{
+		ExternalOrderNo: order.ExternalOrderNo, Kind: order.Kind, UserID: order.UserID, PriceID: order.PriceID, Cycles: order.Cycles, CreditNanousd: order.CreditNanousd,
+		Status: order.Status, PlanID: order.PlanID, SubscriptionID: order.SubscriptionID, GrantedDurationSeconds: order.GrantedDurationSeconds,
+		SubscriptionStartAt: order.SubscriptionStartAt, SubscriptionEndAt: order.SubscriptionEndAt,
+		BalanceTransactionID: order.BalanceTransactionID, BalanceAfterNanousd: order.BalanceAfterNanousd, FulfilledAt: order.FulfilledAt,
+	}
+}

@@ -55,25 +55,26 @@ type HealthChecker interface {
 
 // Modules 聚合可注册的业务模块。
 type Modules struct {
-	Auth              *authhttp.Module
-	AuthService       middleware.SessionValidator
-	Channel           *channelhttp.Module
-	Conversation      *conversationhttp.Module
-	MCP               *mcphttp.Module
-	Memory            *memoryhttp.Module
-	Billing           *billinghttp.Module
-	Admin             *adminhttp.Module
-	ContentModeration *contentmoderationhttp.Module
-	Announcement      *announcementhttp.Module
-	PromptPreset      *promptpresethttp.Module
-	Skill             *skillhttp.Module
-	UIComponent       *uicomponenthttp.Module
-	KnowledgeBase     *knowledgebasehttp.Module
-	Settings          *settingshttp.Module
-	User              *userhttp.Module
-	UserSettings      *usersettingshttp.Module
-	PersonalProvider  *personalproviderhttp.Module
-	StartupLog        func(*zap.Logger)
+	Auth               *authhttp.Module
+	AuthService        middleware.SessionValidator
+	Channel            *channelhttp.Module
+	Conversation       *conversationhttp.Module
+	MCP                *mcphttp.Module
+	Memory             *memoryhttp.Module
+	Billing            *billinghttp.Module
+	BillingIntegration *billinghttp.IntegrationHandler
+	Admin              *adminhttp.Module
+	ContentModeration  *contentmoderationhttp.Module
+	Announcement       *announcementhttp.Module
+	PromptPreset       *promptpresethttp.Module
+	Skill              *skillhttp.Module
+	UIComponent        *uicomponenthttp.Module
+	KnowledgeBase      *knowledgebasehttp.Module
+	Settings           *settingshttp.Module
+	User               *userhttp.Module
+	UserSettings       *usersettingshttp.Module
+	PersonalProvider   *personalproviderhttp.Module
+	StartupLog         func(*zap.Logger)
 	// Shutdown 是进程关停排空信号；排空期间就绪探针返回 503，引导负载均衡摘除流量。
 	Shutdown *lifecycle.Shutdown
 	// ErrorRecorder 持久化失败请求供管理员按错误 ID 检索；nil 时只写进程日志。
@@ -204,6 +205,12 @@ func NewEngine(cfg *config.Runtime, log *zap.Logger, modules Modules, hc HealthC
 		if modules.Billing != nil {
 			modules.Billing.RegisterPublicRoutes(publicAuth, gate)
 		}
+	}
+
+	// A separate server-to-server credential, never an authenticated user/admin session.
+	if !snapshot.LocalMode && modules.BillingIntegration != nil {
+		integration := api.Group("/integration", middleware.PublicAuthRateLimit(limiter, cfg), gate.Require("billingGating"))
+		modules.BillingIntegration.RegisterRoutes(integration)
 	}
 
 	authRequired := api.Group("")

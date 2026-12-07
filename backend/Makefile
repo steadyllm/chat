@@ -1,4 +1,4 @@
-.PHONY: build run test test-billing test-navigation lint fmt swagger tidy sync-version check-version catalog-snapshot
+.PHONY: build run test test-billing test-billing-integration test-billing-integration-local-postgres test-navigation lint fmt swagger tidy sync-version check-version catalog-snapshot
 
 VERSION ?= $(shell cat ../VERSION 2>/dev/null || echo dev)
 COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
@@ -24,6 +24,14 @@ test:
 # Focused subscription/usage regression tests with low parallelism for developer machines.
 test-billing:
 	go test -p 1 ./internal/domain/billing ./internal/application/billing ./internal/application/conversation ./internal/infra/persistence/postgres/billing ./internal/transport/http/billing ./internal/transport/http/conversation ./internal/transport/http
+
+# External commercial integration: dedicated HTTP, transactional and optional PostgreSQL tests.
+test-billing-integration:
+	go test -p 1 -v -run 'TestExternal|TestIntegrationHandler|TestBillingIntegrationEngineLifecycle' ./internal/infra/persistence/postgres/billing ./internal/transport/http/billing ./internal/transport/http
+
+# Start and tear down an isolated local PostgreSQL cluster; no inherited DSN.
+test-billing-integration-local-postgres:
+	bash ./scripts/test-external-billing-local-postgres.sh
 
 # Branding and public navigation configuration/API regression tests.
 test-navigation:
