@@ -72,3 +72,14 @@ var (
 	// ErrInvalidNativeToolPricing 表示原生工具计费覆盖配置无效。
 	ErrInvalidNativeToolPricing = apperr.New("billing.invalid_native_tool_pricing", "invalid native tool pricing")
 )
+
+// External billing integration errors.
+var (
+	ErrIntegrationInvalidInput    = apperr.New("integration.invalid_input", "invalid integration request")
+	ErrIntegrationNotFound        = apperr.New("integration.not_found", "integration resource not found")
+	ErrIntegrationConflict        = apperr.New("integration.order_conflict", "order number already used with different payload")
+	ErrIntegrationMode            = apperr.New("integration.billing_mode", "billing mode does not support this fulfillment")
+	ErrIntegrationInactive        = apperr.New("integration.user_inactive", "user or billing account is inactive")
+	ErrIntegrationIdentityChanged = apperr.New("integration.identity_changed", "target OAuth identity no longer belongs to the user")
+	ErrIntegrationOverflow        = apperr.New("integration.balance_overflow", "balance would overflow")
+)

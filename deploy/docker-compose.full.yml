@@ -10,6 +10,7 @@ services:
       redis:
         condition: service_healthy
     environment:
+      BILLING_INTEGRATION_TOKEN: ${BILLING_INTEGRATION_TOKEN:-}
       # Full compose connects to bundled services on the compose network.
       # These environment variables override database and Redis values in config.yaml.
       POSTGRES_DSN: "postgres://deeix_chat:deeix_chat_2026@postgres:5432/deeix_chat?sslmode=disable&TimeZone=Asia/Shanghai"
