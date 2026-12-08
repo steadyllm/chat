@@ -42,13 +42,13 @@ func TestIntegrationHandlerRequiresDedicatedTokenAndStrictBody(t *testing.T) {
 	stub := &integrationRepoStub{}
 	service := appbilling.NewIntegrationService(nil, stub)
 	token := strings.Repeat("ab", 32)
-	if h, err := NewIntegrationHandler(service, ""); h != nil || err != nil {
+	if h, err := NewIntegrationHandler(service, "", nil); h != nil || err != nil {
 		t.Fatalf("empty token: %v %v", h, err)
 	}
-	if _, err := NewIntegrationHandler(service, "too-short"); err == nil {
+	if _, err := NewIntegrationHandler(service, "too-short", nil); err == nil {
 		t.Fatal("weak token accepted")
 	}
-	handler, err := NewIntegrationHandler(service, token)
+	handler, err := NewIntegrationHandler(service, token, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

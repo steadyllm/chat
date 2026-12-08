@@ -24,6 +24,7 @@ curl --fail-with-body "$CHAT_BASE/api/v1/integration/plans" \
 | 方法 | 路径（相对于前缀） | 说明 |
 |---|---|---|
 | GET | /plans | 可售周期套餐、价格、额度策略、充值是否可用 |
+| PATCH | /prices/:id | 更新周期套餐的默认公开售价 |
 | GET | /users/resolve?provider=steadyllm&subject=10086 | 按已绑定 OAuth 身份解析 Chat userID |
 | GET | /users/:id/billing | 指定用户计费概览、当前订阅和未来权益 |
 | POST | /subscriptions | 根据中心确认付款或后台授权的订单发放周期订阅（含续费及升级） |
@@ -38,7 +39,9 @@ GET /plans
 
 data 包含 `mode`（self / usage / period）、`topupEnabled`、`plans`。period 模式返回启用的非 free、具有月/年有效价格的套餐，价格字段 `prices[].id` 为订阅请求中的 priceID。usage / self 模式 plans 为空；self 模式不允许充值，usage / period 模式允许充值。套餐 `quotaPolicy`（如配置）包含周额度、周窗口、小时额度、windowHours、小时窗口和月度硬限制。Chat 的标价不是用户中心的实际收款金额。
 
-计划/价格仍由 Chat 后台维护，当前订阅权益引用实时套餐策略。用户中心应同步销售目录、保存下单时的商品快照，并在调整套餐或价格周期前停止旧商品销售、处理未履约订单；本 API 不承诺冻结未来的套餐额度策略。
+目录也返回 `usdToCNYRate` 和 `subscriptionPriceUpdateEnabled`，供用户中心判断可用性和换算币种。当前订阅权益引用实时套餐策略。用户中心在下单时保存商品快照，调整权益或周期前需处理未履约订单。
+
+`PATCH /prices/:id` 接收 `planID`、`billingInterval`、`currency`、`expectedAmountCents` 和 `amountCents`。只允许在周期模式下更新启用套餐的默认月价或年价，价格 ID、币种和周期保持原值。原金额不匹配时返回冲突，同一目标金额可重试。改价后重新读取 `GET /plans` 确认生效。
 
 ### 2.2 账号映射
 

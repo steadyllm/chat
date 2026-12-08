@@ -37,6 +37,31 @@ type IntegrationService struct {
 	repo    repository.ExternalBillingRepository
 }
 
+type publicSubscriptionPriceWriter interface {
+	UpdatePublicSubscriptionPrice(context.Context, domain.SubscriptionPriceChange) error
+}
+
+func (s *IntegrationService) UpdateSubscriptionPrice(ctx context.Context, change domain.SubscriptionPriceChange) error {
+	if change.PlanID == 0 || change.PriceID == 0 || change.ExpectedCents < 0 ||
+		change.AmountCents < 1 || change.AmountCents > 999999999 ||
+		(change.Interval != domain.IntervalMonth && change.Interval != domain.IntervalYear) ||
+		(change.Currency != "USD" && change.Currency != "CNY") {
+		return ErrIntegrationInvalidInput
+	}
+	mode, err := s.billing.GetBillingMode(ctx)
+	if err != nil {
+		return translateIntegrationError(err)
+	}
+	if mode != "period" {
+		return ErrIntegrationMode
+	}
+	writer, ok := s.repo.(publicSubscriptionPriceWriter)
+	if !ok {
+		return ErrIntegrationMode
+	}
+	return translateIntegrationError(writer.UpdatePublicSubscriptionPrice(ctx, change))
+}
+
 func NewIntegrationService(billing *Service, repo repository.ExternalBillingRepository) *IntegrationService {
 	return &IntegrationService{billing: billing, repo: repo}
 }

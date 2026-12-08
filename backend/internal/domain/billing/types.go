@@ -70,6 +70,13 @@ type Plan struct {
 	UpdatedAt           time.Time
 }
 
+// SubscriptionPriceChange is a guarded update to the default public price.
+type SubscriptionPriceChange struct {
+	PlanID, PriceID            uint
+	Interval, Currency         string
+	ExpectedCents, AmountCents int64
+}
+
 // Price 表示套餐价格版本。
 type Price struct {
 	ID               uint

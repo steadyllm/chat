@@ -1,6 +1,7 @@
 package billing
 
 import (
+	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
@@ -23,11 +24,16 @@ import (
 type IntegrationHandler struct {
 	service   *appbilling.IntegrationService
 	tokenHash [sha256.Size]byte
+	settings  integrationBillingSettings
+}
+
+type integrationBillingSettings interface {
+	RuntimeValuesByNamespace(context.Context, string) (map[string]string, error)
 }
 
 // NewIntegrationHandler returns nil when the integration is disabled. A configured
 // credential must be 32 random bytes represented as 64 hex characters.
-func NewIntegrationHandler(service *appbilling.IntegrationService, token string) (*IntegrationHandler, error) {
+func NewIntegrationHandler(service *appbilling.IntegrationService, token string, settings integrationBillingSettings) (*IntegrationHandler, error) {
 	if token == "" {
 		return nil, nil
 	}
@@ -35,7 +41,7 @@ func NewIntegrationHandler(service *appbilling.IntegrationService, token string)
 	if err != nil || len(decoded) != 32 || service == nil {
 		return nil, errors.New("BILLING_INTEGRATION_TOKEN must be 64 hex characters and integration service must be configured")
 	}
-	return &IntegrationHandler{service: service, tokenHash: sha256.Sum256([]byte(token))}, nil
+	return &IntegrationHandler{service: service, tokenHash: sha256.Sum256([]byte(token)), settings: settings}, nil
 }
 
 func (h *IntegrationHandler) authorize(c *gin.Context) {
@@ -61,6 +67,7 @@ func (h *IntegrationHandler) RegisterRoutes(group *gin.RouterGroup) {
 	}
 	group.Use(h.authorize)
 	group.GET("/plans", h.plans)
+	group.PATCH("/prices/:id", h.updateSubscriptionPrice)
 	group.GET("/users/resolve", h.resolveUser)
 	group.GET("/users/:id/billing", h.userBilling)
 	group.POST("/subscriptions", h.subscription)
@@ -112,7 +119,49 @@ func (h *IntegrationHandler) plans(c *gin.Context) {
 		integrationError(c, err)
 		return
 	}
-	response.Success(c, gin.H{"mode": mode, "topupEnabled": mode == "period" || mode == "usage", "plans": toPlanListResponse(plans)})
+	var settings map[string]string
+	if h.settings != nil {
+		settings, err = h.settings.RuntimeValuesByNamespace(c.Request.Context(), "billing")
+		if err != nil {
+			integrationError(c, err)
+			return
+		}
+	}
+	response.Success(c, gin.H{
+		"mode": mode, "topupEnabled": mode == "period" || mode == "usage", "plans": toPlanListResponse(plans),
+		"usdToCNYRate":                   parsePositiveFloat(settings["usd_to_cny_rate"], 7.2),
+		"subscriptionPriceUpdateEnabled": mode == "period",
+	})
+}
+
+func (h *IntegrationHandler) updateSubscriptionPrice(c *gin.Context) {
+	id, err := strconv.ParseUint(c.Param("id"), 10, strconv.IntSize)
+	if err != nil || id == 0 {
+		integrationError(c, appbilling.ErrIntegrationInvalidInput)
+		return
+	}
+	var req struct {
+		PlanID        uint   `json:"planID"`
+		Interval      string `json:"billingInterval"`
+		Currency      string `json:"currency"`
+		ExpectedCents *int64 `json:"expectedAmountCents"`
+		AmountCents   int64  `json:"amountCents"`
+	}
+	if !decodeIntegrationRequest(c, &req) {
+		return
+	}
+	if req.ExpectedCents == nil {
+		integrationError(c, appbilling.ErrIntegrationInvalidInput)
+		return
+	}
+	if err := h.service.UpdateSubscriptionPrice(c.Request.Context(), domain.SubscriptionPriceChange{
+		PlanID: req.PlanID, PriceID: uint(id), Interval: req.Interval, Currency: req.Currency,
+		ExpectedCents: *req.ExpectedCents, AmountCents: req.AmountCents,
+	}); err != nil {
+		integrationError(c, err)
+		return
+	}
+	response.Success(c, gin.H{"priceID": id, "amountCents": req.AmountCents})
 }
 
 func (h *IntegrationHandler) resolveUser(c *gin.Context) {

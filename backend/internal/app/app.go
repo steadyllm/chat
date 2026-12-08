@@ -308,7 +308,7 @@ func NewAppWithOptions(opts Options) (*App, error) {
 		if integrationToken != "" && (integrationToken == cfg.JWTSecret || integrationToken == cfg.DataEncryptionKey || integrationToken == cfg.MCPUserContextSecret) {
 			return nil, errors.New("BILLING_INTEGRATION_TOKEN must be independent of other credentials")
 		}
-		billingIntegration, err = billinghttp.NewIntegrationHandler(billing.NewIntegrationService(billingService, billingRepo), integrationToken)
+		billingIntegration, err = billinghttp.NewIntegrationHandler(billing.NewIntegrationService(billingService, billingRepo), integrationToken, settingsService)
 		if err != nil {
 			return nil, err
 		}
