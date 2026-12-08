@@ -62,7 +62,7 @@ func TestBillingIntegrationEngineLifecycle(t *testing.T) {
 	repo := billingrepo.NewRepo(db)
 	service := appbilling.NewService(repo)
 	integrationToken := strings.Repeat("12", 32)
-	integration, err := billinghttp.NewIntegrationHandler(appbilling.NewIntegrationService(service, repo), integrationToken)
+	integration, err := billinghttp.NewIntegrationHandler(appbilling.NewIntegrationService(service, repo), integrationToken, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,6 +104,20 @@ func TestBillingIntegrationEngineLifecycle(t *testing.T) {
 	plans := string(ok("GET", "/integration/plans", ""))
 	if !strings.Contains(plans, `"code":"pro"`) || strings.Contains(plans, `"code":"free"`) || !strings.Contains(plans, `"windowHours":5`) {
 		t.Fatalf("plans: %s", plans)
+	}
+	pricePath := fmt.Sprintf("/integration/prices/%d", price.ID)
+	updatePrice := fmt.Sprintf(`{"planID":%d,"billingInterval":"month","currency":"USD","expectedAmountCents":1000,"amountCents":1600}`, plan.ID)
+	if rec := call("PATCH", pricePath, "invalid", updatePrice); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated price update: %d", rec.Code)
+	}
+	stalePrice := strings.Replace(updatePrice, `"expectedAmountCents":1000`, `"expectedAmountCents":1234`, 1)
+	if rec := call("PATCH", pricePath, integrationToken, stalePrice); rec.Code != http.StatusConflict {
+		t.Fatalf("stale price update: %d %s", rec.Code, rec.Body.String())
+	}
+	ok("PATCH", pricePath, updatePrice)
+	ok("PATCH", pricePath, updatePrice)
+	if plans := string(ok("GET", "/integration/plans", "")); !strings.Contains(plans, `"amountCents":1600`) {
+		t.Fatalf("plans after price update: %s", plans)
 	}
 	resolved := string(ok("GET", "/integration/users/resolve?provider=steadyllm&subject=10086", ""))
 	if !strings.Contains(resolved, fmt.Sprintf(`"userID":%d`, user.ID)) {
