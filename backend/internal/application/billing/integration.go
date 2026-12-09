@@ -56,6 +56,7 @@ type IntegrationBillingView struct {
 	User                *domain.IntegrationUser
 	Overview            *BillingOverview
 	CurrentSubscription *UserSubscriptionSnapshot
+	RecentSubscriptions []domain.IntegrationSubscription
 }
 
 func (s *IntegrationService) UserBilling(ctx context.Context, userID uint) (*IntegrationBillingView, error) {
@@ -71,6 +72,10 @@ func (s *IntegrationService) UserBilling(ctx context.Context, userID uint) (*Int
 	view := &IntegrationBillingView{User: user, Overview: overview}
 	if overview.Mode == "period" {
 		view.CurrentSubscription, err = s.billing.GetCurrentSubscriptionSnapshot(ctx, userID, now)
+		if err != nil {
+			return nil, translateIntegrationError(err)
+		}
+		view.RecentSubscriptions, err = s.repo.RecentIntegrationSubscriptions(ctx, userID, now)
 		if err != nil {
 			return nil, translateIntegrationError(err)
 		}

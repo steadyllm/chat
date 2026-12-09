@@ -2714,6 +2714,10 @@ func reusableSubscriptionSegmentIndex(item models.Subscription, targets []subscr
 }
 
 func expireSubscriptionForTimeline(tx *gorm.DB, item models.Subscription, now time.Time) error {
+	return endSubscriptionForTimeline(tx, item, now, "expired", item.CanceledAt)
+}
+
+func endSubscriptionForTimeline(tx *gorm.DB, item models.Subscription, now time.Time, status string, canceledAt *time.Time) error {
 	endAt := now
 	if item.CurrentPeriodStartAt.After(endAt) {
 		endAt = item.CurrentPeriodStartAt
@@ -2722,7 +2726,8 @@ func expireSubscriptionForTimeline(tx *gorm.DB, item models.Subscription, now ti
 		endAt = *item.CurrentPeriodEndAt
 	}
 	return dberror.Translate(tx.Model(&item).Updates(map[string]any{
-		"status":                "expired",
+		"status":                status,
+		"canceled_at":           canceledAt,
 		"auto_renew":            false,
 		"cancel_at_period_end":  false,
 		"current_period_end_at": endAt,

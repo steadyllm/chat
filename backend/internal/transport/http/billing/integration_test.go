@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	appbilling "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/billing"
 	domain "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/domain/billing"
@@ -19,6 +20,9 @@ type integrationRepoStub struct {
 
 func (s *integrationRepoStub) GetIntegrationUser(context.Context, uint) (*domain.IntegrationUser, error) {
 	return nil, repository.ErrNotFound
+}
+func (s *integrationRepoStub) RecentIntegrationSubscriptions(context.Context, uint, time.Time) ([]domain.IntegrationSubscription, error) {
+	return nil, nil
 }
 func (s *integrationRepoStub) ResolveIntegrationUser(context.Context, string, string) (*domain.IntegrationUser, error) {
 	return nil, repository.ErrNotFound
