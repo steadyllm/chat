@@ -64,6 +64,7 @@ func (h *IntegrationHandler) RegisterRoutes(group *gin.RouterGroup) {
 	group.GET("/users/resolve", h.resolveUser)
 	group.GET("/users/:id/billing", h.userBilling)
 	group.POST("/subscriptions", h.subscription)
+	group.POST("/subscriptions/expiry", h.subscriptionExpiry)
 	group.POST("/topups", h.topup)
 	group.GET("/orders/:order_no", h.order)
 }
@@ -84,6 +85,8 @@ func integrationError(c *gin.Context, err error) {
 		response.ErrorFrom(c, http.StatusConflict, appbilling.ErrIntegrationIdentityChanged)
 	case errors.Is(err, appbilling.ErrIntegrationOverflow):
 		response.ErrorFrom(c, http.StatusConflict, appbilling.ErrIntegrationOverflow)
+	case errors.Is(err, appbilling.ErrIntegrationSubscriptionChanged), errors.Is(err, appbilling.ErrIntegrationSubscriptionOverlap):
+		response.ErrorFrom(c, http.StatusConflict, err)
 	default:
 		response.InternalError(c, err)
 	}
@@ -183,6 +186,19 @@ func (h *IntegrationHandler) subscription(c *gin.Context) {
 	})
 }
 
+func (h *IntegrationHandler) subscriptionExpiry(c *gin.Context) {
+	var req domain.ExternalSubscriptionExpiryChange
+	if !decodeIntegrationRequest(c, &req) {
+		return
+	}
+	req.ExpiresAt = req.ExpiresAt.UTC().Truncate(time.Microsecond)
+	if err := h.service.UpdateSubscriptionExpiry(c.Request.Context(), req); err != nil {
+		integrationError(c, err)
+		return
+	}
+	response.Success(c, gin.H{"subscriptionID": req.SubscriptionID, "expiresAt": req.ExpiresAt.UTC()})
+}
+
 func (h *IntegrationHandler) fulfill(c *gin.Context, input domain.ExternalOrderInput) {
 	if !input.Valid() {
 		integrationError(c, appbilling.ErrIntegrationInvalidInput)
@@ -206,18 +222,23 @@ func (h *IntegrationHandler) order(c *gin.Context) {
 }
 
 type integrationSubscriptionResponse struct {
-	PlanID    *uint      `json:"planID"`
-	PlanName  string     `json:"planName"`
-	Tier      string     `json:"tier"`
-	Status    string     `json:"status"`
-	ExpiresAt *time.Time `json:"expiresAt"`
+	SubscriptionID uint       `json:"subscriptionID,omitempty"`
+	PriceID        uint       `json:"priceID,omitempty"`
+	PlanID         *uint      `json:"planID"`
+	PlanName       string     `json:"planName"`
+	Tier           string     `json:"tier"`
+	Status         string     `json:"status"`
+	ExpiresAt      *time.Time `json:"expiresAt"`
 }
 
 func toIntegrationSubscription(item *appbilling.UserSubscriptionSnapshot) *integrationSubscriptionResponse {
 	if item == nil {
 		return nil
 	}
-	return &integrationSubscriptionResponse{PlanID: item.PlanID, PlanName: item.PlanName, Tier: item.Tier, Status: item.Status, ExpiresAt: item.ExpiresAt}
+	return &integrationSubscriptionResponse{
+		SubscriptionID: item.SubscriptionID, PriceID: item.PriceID, PlanID: item.PlanID,
+		PlanName: item.PlanName, Tier: item.Tier, Status: item.Status, ExpiresAt: item.ExpiresAt,
+	}
 }
 
 type integrationUserResponse struct {

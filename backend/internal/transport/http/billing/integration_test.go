@@ -26,6 +26,9 @@ func (s *integrationRepoStub) ResolveIntegrationUser(context.Context, string, st
 func (s *integrationRepoStub) GetExternalOrder(context.Context, string) (*domain.ExternalOrderReceipt, error) {
 	return nil, repository.ErrNotFound
 }
+func (s *integrationRepoStub) UpdateExternalSubscriptionExpiry(context.Context, domain.ExternalSubscriptionExpiryChange) error {
+	return repository.ErrNotFound
+}
 func (s *integrationRepoStub) FulfillExternalOrder(_ context.Context, input domain.ExternalOrderInput) (*domain.ExternalOrderReceipt, error) {
 	s.calls++
 	if input.ExternalOrderNo == "conflict" {
