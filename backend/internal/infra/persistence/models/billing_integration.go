@@ -11,6 +11,7 @@ type ExternalBillingOrder struct {
 	UserID                 uint   `gorm:"not null;index:idx_external_billing_orders_user"`
 	PriceID                uint   `gorm:"not null;default:0"`
 	Cycles                 int    `gorm:"not null;default:0"`
+	DurationDays           int    `gorm:"not null;default:0"`
 	CreditNanousd          int64  `gorm:"not null;default:0"`
 	IdentityProvider       string `gorm:"size:64;not null;default:''"`
 	IdentitySubject        string `gorm:"size:255;not null;default:''"`

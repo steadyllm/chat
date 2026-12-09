@@ -155,6 +155,7 @@ type integrationSubscriptionRequest struct {
 	UserID           uint   `json:"userID"`
 	PriceID          uint   `json:"priceID"`
 	Cycles           int    `json:"cycles"`
+	DurationDays     int    `json:"durationDays"`
 	IdentityProvider string `json:"identityProvider"`
 	IdentitySubject  string `json:"identitySubject"`
 }
@@ -176,7 +177,8 @@ func (h *IntegrationHandler) subscription(c *gin.Context) {
 		return
 	}
 	h.fulfill(c, domain.ExternalOrderInput{
-		ExternalOrderNo: req.ExternalOrderNo, Kind: domain.ExternalOrderSubscription, UserID: req.UserID, PriceID: req.PriceID, Cycles: req.Cycles,
+		ExternalOrderNo: req.ExternalOrderNo, Kind: domain.ExternalOrderSubscription, UserID: req.UserID,
+		PriceID: req.PriceID, Cycles: req.Cycles, DurationDays: req.DurationDays,
 		IdentityProvider: req.IdentityProvider, IdentitySubject: req.IdentitySubject,
 	})
 }
@@ -233,6 +235,7 @@ type integrationReceiptResponse struct {
 	UserID                 uint       `json:"userID"`
 	PriceID                uint       `json:"priceID,omitempty"`
 	Cycles                 int        `json:"cycles,omitempty"`
+	DurationDays           int        `json:"durationDays,omitempty"`
 	CreditNanousd          int64      `json:"creditNanousd,omitempty"`
 	Status                 string     `json:"status"`
 	PlanID                 uint       `json:"planID,omitempty"`
@@ -247,7 +250,8 @@ type integrationReceiptResponse struct {
 
 func toIntegrationReceipt(order *domain.ExternalOrderReceipt) integrationReceiptResponse {
 	return integrationReceiptResponse{
-		ExternalOrderNo: order.ExternalOrderNo, Kind: order.Kind, UserID: order.UserID, PriceID: order.PriceID, Cycles: order.Cycles, CreditNanousd: order.CreditNanousd,
+		ExternalOrderNo: order.ExternalOrderNo, Kind: order.Kind, UserID: order.UserID,
+		PriceID: order.PriceID, Cycles: order.Cycles, DurationDays: order.DurationDays, CreditNanousd: order.CreditNanousd,
 		Status: order.Status, PlanID: order.PlanID, SubscriptionID: order.SubscriptionID, GrantedDurationSeconds: order.GrantedDurationSeconds,
 		SubscriptionStartAt: order.SubscriptionStartAt, SubscriptionEndAt: order.SubscriptionEndAt,
 		BalanceTransactionID: order.BalanceTransactionID, BalanceAfterNanousd: order.BalanceAfterNanousd, FulfilledAt: order.FulfilledAt,

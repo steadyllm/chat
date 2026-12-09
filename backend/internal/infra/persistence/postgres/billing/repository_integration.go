@@ -59,7 +59,7 @@ func externalReceipt(row models.ExternalBillingOrder) *domain.ExternalOrderRecei
 	return &domain.ExternalOrderReceipt{
 		ExternalOrderInput: domain.ExternalOrderInput{
 			ExternalOrderNo: row.ExternalOrderNo, Kind: row.Kind, UserID: row.UserID,
-			PriceID: row.PriceID, Cycles: row.Cycles, CreditNanousd: row.CreditNanousd,
+			PriceID: row.PriceID, Cycles: row.Cycles, DurationDays: row.DurationDays, CreditNanousd: row.CreditNanousd,
 			IdentityProvider: row.IdentityProvider, IdentitySubject: row.IdentitySubject,
 		},
 		Status: "fulfilled", PlanID: row.PlanID, SubscriptionID: row.SubscriptionID,
@@ -80,7 +80,7 @@ func (r *Repo) FulfillExternalOrder(ctx context.Context, input domain.ExternalOr
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		row := models.ExternalBillingOrder{
 			ExternalOrderNo: input.ExternalOrderNo, Kind: input.Kind, UserID: input.UserID,
-			PriceID: input.PriceID, Cycles: input.Cycles, CreditNanousd: input.CreditNanousd,
+			PriceID: input.PriceID, Cycles: input.Cycles, DurationDays: input.DurationDays, CreditNanousd: input.CreditNanousd,
 			IdentityProvider: input.IdentityProvider, IdentitySubject: input.IdentitySubject,
 			FulfilledAt: time.Now().UTC(),
 		}
@@ -216,16 +216,18 @@ func applyExternalSubscription(tx *gorm.DB, row *models.ExternalBillingOrder) er
 		return repository.ErrInvalidInput
 	}
 	now := time.Now().UTC().Truncate(time.Microsecond)
-	var end time.Time
-	switch price.BillingInterval {
-	case models.BillingIntervalMonth:
-		end = now.AddDate(0, row.Cycles, 0)
-	case models.BillingIntervalYear:
-		end = now.AddDate(row.Cycles, 0, 0)
-	default:
+	if price.BillingInterval != models.BillingIntervalMonth && price.BillingInterval != models.BillingIntervalYear {
 		return repository.ErrInvalidInput
 	}
-	duration := end.Sub(now)
+	var duration time.Duration
+	switch {
+	case row.DurationDays > 0:
+		duration = time.Duration(row.DurationDays) * 24 * time.Hour
+	case price.BillingInterval == models.BillingIntervalMonth:
+		duration = now.AddDate(0, row.Cycles, 0).Sub(now)
+	default:
+		duration = now.AddDate(row.Cycles, 0, 0).Sub(now)
+	}
 	granted, err := grantSubscriptionOnTimeline(tx, subscriptionTimelineGrantRequest{
 		UserID: row.UserID, Plan: plan, Price: price, StartAt: now, Duration: duration, NewGrant: true,
 	})
