@@ -27,6 +27,28 @@ func (r *Repo) GetIntegrationUser(ctx context.Context, userID uint) (*domain.Int
 	return &domain.IntegrationUser{UserID: user.ID, Status: user.Status}, nil
 }
 
+func (r *Repo) RecentIntegrationSubscriptions(ctx context.Context, userID uint, now time.Time) ([]domain.IntegrationSubscription, error) {
+	rows := []domain.IntegrationSubscription{}
+	if err := r.db.WithContext(ctx).Model(&models.Subscription{}).
+		Select("billing_subscriptions.id AS subscription_id, plan_id, price_id, p.name AS plan_name, status, current_period_start_at AS starts_at, current_period_end_at AS expires_at").
+		Joins("JOIN billing_plans p ON p.id = billing_subscriptions.plan_id").
+		Where("billing_subscriptions.user_id = ? AND p.code <> ?", userID, "free").
+		Order("billing_subscriptions.id DESC").Limit(10).Scan(&rows).Error; err != nil {
+		return nil, dberror.Translate(err)
+	}
+	for i := range rows {
+		if rows[i].Status != "active" {
+			continue
+		}
+		if rows[i].ExpiresAt != nil && !rows[i].ExpiresAt.After(now) {
+			rows[i].Status = "expired"
+		} else if rows[i].StartsAt.After(now) {
+			rows[i].Status = "scheduled"
+		}
+	}
+	return rows, nil
+}
+
 func (r *Repo) ResolveIntegrationUser(ctx context.Context, provider, subject string) (*domain.IntegrationUser, error) {
 	if provider == "" || len(provider) > 64 || subject == "" || len(subject) > 255 {
 		return nil, repository.ErrInvalidInput

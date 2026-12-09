@@ -73,6 +73,17 @@ type ExternalSubscriptionExpiryChange struct {
 	SubscriptionID    uint      `json:"subscriptionID"`
 	ExpectedExpiresAt time.Time `json:"expectedExpiresAt"`
 	ExpiresAt         time.Time `json:"expiresAt"`
+	Revoke            bool      `json:"revoke,omitempty"`
 	IdentityProvider  string    `json:"identityProvider"`
 	IdentitySubject   string    `json:"identitySubject"`
+}
+
+type IntegrationSubscription struct {
+	SubscriptionID uint
+	PlanID         uint
+	PriceID        uint
+	PlanName       string
+	Status         string
+	StartsAt       time.Time
+	ExpiresAt      *time.Time
 }

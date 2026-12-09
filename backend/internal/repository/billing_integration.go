@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"time"
 
 	domain "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/domain/billing"
 )
@@ -21,6 +22,7 @@ var (
 // integration API has a narrow contract and cannot modify native checkout orders.
 type ExternalBillingRepository interface {
 	GetIntegrationUser(ctx context.Context, userID uint) (*domain.IntegrationUser, error)
+	RecentIntegrationSubscriptions(ctx context.Context, userID uint, now time.Time) ([]domain.IntegrationSubscription, error)
 	ResolveIntegrationUser(ctx context.Context, provider, subject string) (*domain.IntegrationUser, error)
 	FulfillExternalOrder(ctx context.Context, input domain.ExternalOrderInput) (*domain.ExternalOrderReceipt, error)
 	GetExternalOrder(ctx context.Context, orderNo string) (*domain.ExternalOrderReceipt, error)

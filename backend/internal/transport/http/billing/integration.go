@@ -138,10 +138,20 @@ func (h *IntegrationHandler) userBilling(c *gin.Context) {
 		integrationError(c, err)
 		return
 	}
+	recent := make([]integrationSubscriptionResponse, 0, len(view.RecentSubscriptions))
+	for _, row := range view.RecentSubscriptions {
+		planID := row.PlanID
+		startsAt := row.StartsAt
+		recent = append(recent, integrationSubscriptionResponse{
+			SubscriptionID: row.SubscriptionID, PlanID: &planID, PriceID: row.PriceID,
+			PlanName: row.PlanName, Status: row.Status, StartsAt: &startsAt, ExpiresAt: row.ExpiresAt,
+		})
+	}
 	response.Success(c, gin.H{
 		"user":                toIntegrationUser(view.User),
 		"overview":            toBillingOverviewResponse(view.Overview),
 		"currentSubscription": toIntegrationSubscription(view.CurrentSubscription),
+		"recentSubscriptions": recent,
 	})
 }
 
@@ -196,6 +206,10 @@ func (h *IntegrationHandler) subscriptionExpiry(c *gin.Context) {
 		integrationError(c, err)
 		return
 	}
+	if req.Revoke {
+		response.Success(c, gin.H{"subscriptionID": req.SubscriptionID, "revoked": true})
+		return
+	}
 	response.Success(c, gin.H{"subscriptionID": req.SubscriptionID, "expiresAt": req.ExpiresAt.UTC()})
 }
 
@@ -228,6 +242,7 @@ type integrationSubscriptionResponse struct {
 	PlanName       string     `json:"planName"`
 	Tier           string     `json:"tier"`
 	Status         string     `json:"status"`
+	StartsAt       *time.Time `json:"startsAt,omitempty"`
 	ExpiresAt      *time.Time `json:"expiresAt"`
 }
 

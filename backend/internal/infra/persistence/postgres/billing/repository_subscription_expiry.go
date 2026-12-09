@@ -13,7 +13,8 @@ import (
 )
 
 func (r *Repo) UpdateExternalSubscriptionExpiry(ctx context.Context, input domain.ExternalSubscriptionExpiryChange) error {
-	if input.UserID == 0 || input.SubscriptionID == 0 || input.ExpectedExpiresAt.IsZero() || input.ExpiresAt.IsZero() ||
+	if input.UserID == 0 || input.SubscriptionID == 0 || input.ExpectedExpiresAt.IsZero() ||
+		input.Revoke != input.ExpiresAt.IsZero() ||
 		input.IdentityProvider == "" || len(input.IdentityProvider) > 64 || input.IdentitySubject == "" || len(input.IdentitySubject) > 255 {
 		return repository.ErrInvalidInput
 	}
@@ -37,7 +38,7 @@ func (r *Repo) UpdateExternalSubscriptionExpiry(ctx context.Context, input domai
 
 func updateSubscriptionExpiry(tx *gorm.DB, input domain.ExternalSubscriptionExpiryChange, now time.Time) error {
 	newEnd := input.ExpiresAt.UTC().Truncate(time.Microsecond)
-	if !newEnd.After(now) {
+	if !input.Revoke && !newEnd.After(now) {
 		return repository.ErrInvalidInput
 	}
 	var subscriptions []models.Subscription
@@ -81,6 +82,19 @@ func updateSubscriptionExpiry(tx *gorm.DB, input domain.ExternalSubscriptionExpi
 		}
 	}
 	oldEnd := *last.CurrentPeriodEndAt
+	if input.Revoke {
+		if !oldEnd.Equal(input.ExpectedExpiresAt) {
+			return repository.ErrExternalSubscriptionChanged
+		}
+		for _, item := range subscriptions {
+			if chain[item.ID] {
+				if err := endSubscriptionForTimeline(tx, item, now, "canceled", &now); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
 	if oldEnd.Equal(newEnd) {
 		return nil
 	}
