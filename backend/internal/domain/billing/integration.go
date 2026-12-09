@@ -6,9 +6,10 @@ import (
 )
 
 const (
-	ExternalOrderTopup              = "topup"
-	ExternalOrderSubscription       = "subscription"
-	MaxExternalCreditNanousd  int64 = 1_000_000_000_000_000_000
+	ExternalOrderTopup                = "topup"
+	ExternalOrderSubscription         = "subscription"
+	MaxExternalCreditNanousd    int64 = 1_000_000_000_000_000_000
+	MaxExternalSubscriptionDays       = 3650
 )
 
 var externalOrderNumber = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
@@ -22,6 +23,7 @@ type ExternalOrderInput struct {
 	UserID           uint
 	PriceID          uint
 	Cycles           int
+	DurationDays     int
 	CreditNanousd    int64
 	IdentityProvider string
 	IdentitySubject  string
@@ -36,9 +38,11 @@ func (i ExternalOrderInput) Valid() bool {
 	}
 	switch i.Kind {
 	case ExternalOrderTopup:
-		return i.PriceID == 0 && i.Cycles == 0 && i.CreditNanousd > 0 && i.CreditNanousd <= MaxExternalCreditNanousd
+		return i.PriceID == 0 && i.Cycles == 0 && i.DurationDays == 0 && i.CreditNanousd > 0 && i.CreditNanousd <= MaxExternalCreditNanousd
 	case ExternalOrderSubscription:
-		return i.PriceID > 0 && i.Cycles >= 1 && i.Cycles <= 120 && i.CreditNanousd == 0
+		byCycles := i.Cycles >= 1 && i.Cycles <= 120 && i.DurationDays == 0
+		byDays := i.DurationDays >= 1 && i.DurationDays <= MaxExternalSubscriptionDays && i.Cycles == 0
+		return i.PriceID > 0 && i.CreditNanousd == 0 && (byCycles || byDays)
 	default:
 		return false
 	}
