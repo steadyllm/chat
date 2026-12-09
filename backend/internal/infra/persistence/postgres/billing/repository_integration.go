@@ -100,30 +100,8 @@ func (r *Repo) FulfillExternalOrder(ctx context.Context, input domain.ExternalOr
 			return nil
 		}
 
-		// Check the user under a lock, preventing fulfillment against a concurrently
-		// disabled/deleted account. Replays above remain valid after state changes.
-		var user models.User
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id", "status").First(&user, input.UserID).Error; err != nil {
-			return dberror.Translate(err)
-		}
-		if user.Status != models.UserStatusActive {
-			return repository.ErrExternalUserInactive
-		}
-		if input.IdentityProvider != "" {
-			// Hold the binding lock until the entitlement and receipt commit. An unlink
-			// that wins the race leaves no matching row for this transaction to grant.
-			var link models.UserIdentity
-			err := tx.Table("identity_user_links AS l").Select("l.id").
-				Joins("JOIN identity_providers p ON p.id = l.provider_id AND p.deleted_at IS NULL").
-				Where("l.user_id = ? AND l.deleted_at IS NULL AND p.slug = ? AND l.provider_subject = ?",
-					input.UserID, input.IdentityProvider, input.IdentitySubject).
-				Clauses(clause.Locking{Strength: "SHARE"}).Take(&link).Error
-			if err == gorm.ErrRecordNotFound {
-				return repository.ErrExternalIdentityChanged
-			}
-			if err != nil {
-				return dberror.Translate(err)
-			}
+		if err := lockExternalRecipient(tx, input.UserID, input.IdentityProvider, input.IdentitySubject); err != nil {
+			return err
 		}
 		mode, err := NewRepo(tx).GetBillingMode(ctx)
 		if err != nil {
@@ -165,6 +143,29 @@ func (r *Repo) FulfillExternalOrder(ctx context.Context, input domain.ExternalOr
 		return nil, err
 	}
 	return result, nil
+}
+
+func lockExternalRecipient(tx *gorm.DB, userID uint, provider, subject string) error {
+	var user models.User
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id", "status").First(&user, userID).Error; err != nil {
+		return dberror.Translate(err)
+	}
+	if user.Status != models.UserStatusActive {
+		return repository.ErrExternalUserInactive
+	}
+	if provider == "" {
+		return nil
+	}
+	// An unlink cannot commit between this check and the entitlement update.
+	var link models.UserIdentity
+	err := tx.Table("identity_user_links AS l").Select("l.id").
+		Joins("JOIN identity_providers p ON p.id = l.provider_id AND p.deleted_at IS NULL").
+		Where("l.user_id = ? AND l.deleted_at IS NULL AND p.slug = ? AND l.provider_subject = ?", userID, provider, subject).
+		Clauses(clause.Locking{Strength: "SHARE"}).Take(&link).Error
+	if err == gorm.ErrRecordNotFound {
+		return repository.ErrExternalIdentityChanged
+	}
+	return dberror.Translate(err)
 }
 
 func applyExternalTopup(tx *gorm.DB, row *models.ExternalBillingOrder) error {

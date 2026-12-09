@@ -35,6 +35,8 @@ const (
 // UserSubscriptionSnapshot 描述用户当前订阅的派生结果。
 type UserSubscriptionSnapshot struct {
 	UserID            uint
+	SubscriptionID    uint
+	PriceID           uint
 	PlanID            *uint
 	PlanName          string
 	Tier              string
@@ -641,6 +643,8 @@ func (s *Service) ListCurrentSubscriptionSnapshots(
 
 		results[userID] = UserSubscriptionSnapshot{
 			UserID:            userID,
+			SubscriptionID:    subscription.ID,
+			PriceID:           subscription.PriceID,
 			PlanID:            &planID,
 			PlanName:          textutil.FirstNonEmpty(planName, strings.ToUpper(planCode)),
 			Tier:              textutil.FirstNonEmpty(planCode, "free"),

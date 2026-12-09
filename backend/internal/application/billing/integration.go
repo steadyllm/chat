@@ -25,6 +25,10 @@ func translateIntegrationError(err error) error {
 		return ErrIntegrationIdentityChanged
 	case errors.Is(err, repository.ErrExternalBalanceOverflow):
 		return ErrIntegrationOverflow
+	case errors.Is(err, repository.ErrExternalSubscriptionChanged):
+		return ErrIntegrationSubscriptionChanged
+	case errors.Is(err, repository.ErrExternalSubscriptionOverlap):
+		return ErrIntegrationSubscriptionOverlap
 	default:
 		return err
 	}
@@ -114,4 +118,8 @@ func (s *IntegrationService) Fulfill(ctx context.Context, input domain.ExternalO
 func (s *IntegrationService) Order(ctx context.Context, orderNo string) (*domain.ExternalOrderReceipt, error) {
 	order, err := s.repo.GetExternalOrder(ctx, orderNo)
 	return order, translateIntegrationError(err)
+}
+
+func (s *IntegrationService) UpdateSubscriptionExpiry(ctx context.Context, input domain.ExternalSubscriptionExpiryChange) error {
+	return translateIntegrationError(s.repo.UpdateExternalSubscriptionExpiry(ctx, input))
 }

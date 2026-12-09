@@ -67,3 +67,12 @@ type IntegrationUser struct {
 	UserID uint
 	Status string
 }
+
+type ExternalSubscriptionExpiryChange struct {
+	UserID            uint      `json:"userID"`
+	SubscriptionID    uint      `json:"subscriptionID"`
+	ExpectedExpiresAt time.Time `json:"expectedExpiresAt"`
+	ExpiresAt         time.Time `json:"expiresAt"`
+	IdentityProvider  string    `json:"identityProvider"`
+	IdentitySubject   string    `json:"identitySubject"`
+}
