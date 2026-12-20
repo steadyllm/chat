@@ -35,7 +35,7 @@ import type { SendShortcut } from "@/features/settings";
 import { isUpstreamStreamingDebugBody, summarizeUpstreamError } from "@/features/chat/utils/chat-runtime";
 import { cn } from "@/lib/utils";
 import { type FileContentLoader, PreviewMedia } from "@/entities/file";
-import { type MarkdownArtifactActions, MarkdownImage } from "@/shared/components/markdown/streamdown-components";
+import { type MarkdownArtifactActions, MarkdownImage, MarkdownImageActionsContext } from "@/shared/components/markdown/streamdown-components";
 import { StreamdownRender } from "@/shared/components/markdown/streamdown-render";
 import type { UIBlockStateBinding } from "@/shared/components/markdown/ui-blocks/ui-block-state";
 import { MediaActionBar, MediaActionButton } from "@/shared/components/media-action-bar";
@@ -124,6 +124,9 @@ function resolveEditableImageAttachment(
     return null;
   }
 
+  if (src.startsWith("blob:")) {
+    return attachments.find((attachment) => attachment.previewURL === src) ?? null;
+  }
   const fileID = resolveFileIDFromImageSrc(src);
   if (fileID) {
     return attachments.find((attachment) => attachment.fileID === fileID) ?? null;
@@ -323,6 +326,10 @@ export function ChatMessageBot({
     () => (item.attachments ?? []).filter(isEditableImageAttachment),
     [item.attachments],
   );
+  const temporaryImages = item.contentType === "image" && !item.isStreaming
+    ? editableImageAttachments.filter((attachment) =>
+        attachment.fileID.startsWith("temporary_") && attachment.previewURL?.startsWith("blob:"))
+    : [];
   const getEditableImageAttachment = React.useCallback(
     (src: string) => resolveEditableImageAttachment(src, editableImageAttachments, item.contentType),
     [editableImageAttachments, item.contentType],
@@ -431,7 +438,13 @@ export function ChatMessageBot({
         className="w-full min-w-0 max-w-none overflow-hidden text-[15px] leading-8 text-foreground [overflow-wrap:anywhere]"
         style={{ fontFamily: "var(--font-chat)", fontWeight: "var(--font-chat-weight)" }}
       >
-        {isImageGenerationLoading && !item.inlineAlert ? (
+        {temporaryImages.length > 0 ? (
+          <MarkdownImageActionsContext.Provider value={markdownImageActions ?? null}>
+            {temporaryImages.map((attachment) => (
+              <MarkdownImage key={attachment.fileID} alt={attachment.fileName} src={attachment.previewURL} />
+            ))}
+          </MarkdownImageActionsContext.Provider>
+        ) : isImageGenerationLoading && !item.inlineAlert ? (
           <AssistantImageGenerationSkeleton label={item.activityLabel} aspectRatio={item.imageAspectRatio} />
         ) : isVideoGenerationLoading && !item.inlineAlert ? (
           <AssistantVideoGenerationSkeleton label={item.activityLabel} />
@@ -485,7 +498,7 @@ export function ChatMessageBot({
         <ChatInlineAlertCard alert={item.inlineAlert} className={hasStreamdownContent ? "my-4" : "mb-4"} />
       ) : null}
 
-      {visibleAttachments.length > 0 ? (
+      {temporaryImages.length === 0 && visibleAttachments.length > 0 ? (
         <div className="mt-2 flex w-full justify-start">
           <MessageAttachmentRow
             attachments={visibleAttachments}

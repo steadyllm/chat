@@ -1,5 +1,6 @@
 "use client";
 
+import { createSecureUUID } from "@/shared/lib/secure-id";
 import { useTranslations } from "next-intl";
 import * as React from "react";
 import { toast } from "sonner";
@@ -34,8 +35,12 @@ export function useChatMediaAttachmentActions({
   const t = useTranslations("chat");
 
   const onEditGeneratedImageAttachment = React.useCallback(
-    (attachment: MessageAttachment, sourceModelName?: string) => {
-      const alreadyAttached = attachments.some((item) => item.fileID === attachment.fileID);
+    (attachment: MessageAttachment, sourceModelName?: string, localFile?: File | null) => {
+      if (localFile === null) {
+        toast.error(t("temporary.failed"));
+        return;
+      }
+      const alreadyAttached = attachments.some((item) => item.fileID === attachment.fileID || (localFile && item.localFile === localFile));
       if (!alreadyAttached && maxFilesPerMessage > 0 && attachments.length >= maxFilesPerMessage) {
         toast.error(t("attachments.limitReached"), {
           description: t("attachments.maxUploadFiles", { count: maxFilesPerMessage }),
@@ -43,7 +48,14 @@ export function useChatMediaAttachmentActions({
         return;
       }
 
+      if (alreadyAttached && localFile) return;
       const pendingAttachment = toPendingAttachment(attachment);
+      if (localFile) {
+        // The composer owns a separate URL. Removing the edit input must not revoke the original preview.
+        pendingAttachment.fileID = "temporary_" + createSecureUUID();
+        pendingAttachment.localFile = localFile;
+        pendingAttachment.previewURL = URL.createObjectURL(localFile);
+      }
       setAttachments((previous) => {
         if (previous.some((item) => item.fileID === pendingAttachment.fileID)) {
           return previous;

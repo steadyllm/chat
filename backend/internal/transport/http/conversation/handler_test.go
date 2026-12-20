@@ -335,6 +335,24 @@ func TestStreamErrorPayloadClassifiesImageStreamConfigurationFailure(t *testing.
 	}
 }
 
+func TestTemporaryImageStreamErrorOmitsPromptAndDebug(t *testing.T) {
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/api/v1/temporary-chat/messages/stream", nil)
+	c.Set(middleware.ContextKeyRequestID, "request-image")
+	err := errors.Join(appconversation.ErrUpstreamRequestFailed, &llm.UpstreamError{
+		StatusCode: 429, Message: "private prompt", Debug: &llm.UpstreamDebugSnapshot{
+			Request: llm.UpstreamDebugRequest{Body: "private image"},
+		},
+	})
+	payload := buildStreamErrorPayload(c, err, true)
+	if payload["errorCode"] != appconversation.MessageErrorCodeUpstreamRateLimited || payload["requestId"] != "request-image" || payload["debug"] != nil {
+		t.Fatal("expected redacted rate limit error")
+	}
+	if strings.Contains(fmt.Sprint(payload, response.RecordedErrorCause(c)), "private") {
+		t.Fatal("temporary content leaked into the response or access log")
+	}
+}
+
 func TestStreamErrorPayloadRecordsCauseForAccessLog(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())

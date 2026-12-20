@@ -171,7 +171,15 @@ func describeUpstreamRequestFailure(err error) response.Description {
 // streamErrorPayload 构造 NDJSON 终态错误事件。流式响应已写出 200，错误不经过 response.Error*，
 // 因此在这里把错误码与原始原因记入请求上下文供访问日志记录，并在事件中带上 requestId 供用户反馈。
 func streamErrorPayload(c *gin.Context, err error) map[string]any {
+	return buildStreamErrorPayload(c, err, false)
+}
+
+func buildStreamErrorPayload(c *gin.Context, err error, privateImage bool) map[string]any {
 	mapped := describeSendMessageError(err)
+	// 上游错误可能回显提示词、临时下载地址或原图。只保留分类和请求编号。
+	if privateImage && !errors.Is(err, appconversation.ErrMessageGenerationCanceled) {
+		err = errors.New(mapped.Code)
+	}
 	payload := map[string]any{
 		"type":      "error",
 		"status":    mapped.Status,

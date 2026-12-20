@@ -351,6 +351,14 @@ export type StreamMessageEvent =
       content_type?: string;
     }
   | {
+      type: "temporary_image_chunk";
+      seq?: number;
+      index: number;
+      mime_type: string;
+      b64_json: string;
+      last: boolean;
+    }
+  | {
       type: "media_image_delta";
       seq?: number;
       index?: number;

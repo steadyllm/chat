@@ -42,6 +42,7 @@ func (h *Handler) StreamTemporaryChatMessage(c *gin.Context) {
 	req.Options = sanitizeMessageOptions(req.Options)
 	req.Controls = sanitizeMessageControls(req.Controls)
 	input := appconversation.TemporaryChatInput{
+		TaskType:                 req.TaskType,
 		UserID:                   middleware.MustUserID(c),
 		RequestID:                middleware.MustRequestID(c),
 		SessionID:                strings.TrimSpace(req.SessionID),
@@ -136,7 +137,8 @@ func (h *Handler) StreamTemporaryChatMessage(c *gin.Context) {
 	}
 	if streamErr != nil {
 		if clientConnected() {
-			_ = writeEvent(streamErrorPayload(c, streamErr))
+			privateImage := req.TaskType == string(appconversation.MediaImageTaskGeneration) || req.TaskType == string(appconversation.MediaImageTaskEdit)
+			_ = writeEvent(buildStreamErrorPayload(c, streamErr, privateImage))
 		}
 		h.recordTemporaryChatAuditAsync(c, req, len(input.Attachments), "failed")
 		return
@@ -296,6 +298,7 @@ func (h *Handler) recordTemporaryChatAuditAsync(c *gin.Context, req TemporaryCha
 			UserAgent:   userAgent,
 			Detail: map[string]any{
 				"status":               strings.TrimSpace(status),
+				"task_type":            req.TaskType,
 				"message_count":        messageCount,
 				"character_count":      characterCount,
 				"selected_tool_count":  len(req.SelectedToolIDs),

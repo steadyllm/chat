@@ -6,13 +6,15 @@ import * as React from "react";
 import { toast } from "sonner";
 
 import { mergeChatOptionsOverride, splitControlSelections } from "@/features/chat/model/chat-model-controls";
+import { resolveChatSubmitDecision } from "@/features/chat/model/chat-task";
+import { temporaryImageAttachment, temporaryImageCollector } from "@/features/chat/model/temporary-images";
 import { mapServerMessage } from "@/features/chat/model/chat-thread";
 import { mergeProcessTraceSnapshot, toPendingProcessTrace } from "@/features/chat/model/message-submit";
 import {
   clearLiveUpstreamThinkTrace,
   upsertLiveUpstreamThinkTrace,
 } from "@/features/chat/model/upstream-think-store";
-import type { PendingAttachment } from "@/features/chat/types/chat-runtime";
+import type { ChatModelOption, PendingAttachment } from "@/features/chat/types/chat-runtime";
 import type { ChatAreaMessage, MessageAttachment, UserMessageEditMode } from "@/features/chat/types/messages";
 import {
   resolveErrorDetails,
@@ -41,6 +43,8 @@ type TemporaryMessage = TemporaryChatHistoryMessage & {
   historyOffset: number;
   parentID?: string;
   model?: string;
+  contentType?: "image";
+  imageTurn?: boolean;
   runID?: string;
   streaming?: boolean;
   failed?: boolean;
@@ -64,6 +68,7 @@ type TemporaryChatRuntimeInput = {
   active: boolean;
   draft: string;
   model: string;
+  modelOption: ChatModelOption | null;
   options: ConversationOptions;
   selectedToolIDs: number[];
   selectedSkillIDs: number[];
@@ -117,6 +122,7 @@ function toAreaMessage(message: TemporaryMessage): ChatAreaMessage {
     sourcePublicID: null,
     role: message.role,
     content: message.content,
+    contentType: message.contentType,
     branchReason: "default",
     status: message.failed ? "failed" : message.streaming ? "processing" : "completed",
     isStreaming: message.streaming,
@@ -231,6 +237,7 @@ export function useChatTemporaryRuntime({
   active,
   draft,
   model,
+  modelOption,
   options,
   selectedToolIDs,
   selectedSkillIDs,
@@ -320,10 +327,7 @@ export function useChatTemporaryRuntime({
     sendingRef.current = false;
   }, []);
 
-  React.useEffect(() => {
-    if (active) {
-      return;
-    }
+  const clearSession = React.useCallback(() => {
     abortControllerRef.current?.abort();
     abortControllerRef.current = null;
     sendingRef.current = false;
@@ -333,20 +337,22 @@ export function useChatTemporaryRuntime({
     clearLiveTraces();
     setSending(false);
     replaceMessages([]);
-  }, [active, clearLiveTraces, clearRetainedAttachments, replaceMessages]);
+  }, [clearLiveTraces, clearRetainedAttachments, replaceMessages]);
 
   React.useEffect(() => {
-    const abort = () => abortControllerRef.current?.abort();
-    window.addEventListener("pagehide", abort);
+    if (!active) {
+      clearSession();
+      return;
+    }
+    window.addEventListener("pagehide", clearSession);
     return () => {
-      window.removeEventListener("pagehide", abort);
-      abort();
-      sessionIDRef.current = "";
-      historyRef.current = [];
-      clearRetainedAttachments();
-      clearLiveTraces();
+      window.removeEventListener("pagehide", clearSession);
+      clearSession();
     };
-  }, [clearLiveTraces, clearRetainedAttachments]);
+  }, [active, clearSession]);
+
+  const getImageFile = React.useCallback((attachment: MessageAttachment) =>
+    retainedAttachmentsRef.current.get(attachment.fileID)?.localFile ?? null, []);
 
   const stop = React.useCallback(() => {
     abortControllerRef.current?.abort();
@@ -391,6 +397,18 @@ export function useChatTemporaryRuntime({
       return false;
     }
 
+    const mergedOptions = mergeChatOptionsOverride(options, optionsOverride);
+    const { task, blockedReason } = resolveChatSubmitDecision(modelOption, localAttachments, mergedOptions);
+    if (blockedReason || task === "video_generation" || task === "video_extension") {
+      toast.error(t("failed"));
+      return false;
+    }
+    const images = task === "chat" ? null : temporaryImageCollector();
+    if (images && (!normalizedContent || localAttachments.length > TEMPORARY_CHAT_MAX_IMAGE_ATTACHMENTS)) {
+      toast.error(t("failed"));
+      return false;
+    }
+
     sendingRef.current = true;
     setSending(true);
     const controller = new AbortController();
@@ -427,6 +445,7 @@ export function useChatTemporaryRuntime({
       content: normalizedContent,
       historyOffset,
       parentID: currentMessages[insertionIndex - 1]?.id,
+      imageTurn: Boolean(images),
       attachments: localAttachments.map(toMessageAttachment),
       localAttachments,
     };
@@ -441,6 +460,7 @@ export function useChatTemporaryRuntime({
         historyOffset,
         parentID: userMessage.id,
         model: selectedModel,
+        contentType: images ? "image" : undefined,
         runID: clientRunID,
         streaming: true,
       },
@@ -461,8 +481,9 @@ export function useChatTemporaryRuntime({
       attachments: localAttachments,
     };
     const fullHistory = [...baseHistory, userHistory];
-    const preparedRequest = prepareTemporaryRequestHistory(fullHistory);
-    const turnUIStates = collectUIStates
+    // Only the explicit source images of this turn belong to an edit.
+    const preparedRequest = prepareTemporaryRequestHistory(images ? [userHistory] : fullHistory);
+    const turnUIStates = !images && collectUIStates
       ? toTemporaryUIStates(
           collectUIStates(currentMessages.slice(0, insertionIndex).map(toAreaMessage)),
           currentMessages,
@@ -474,21 +495,22 @@ export function useChatTemporaryRuntime({
     let moderationBlocked = false;
 
     try {
-      const requestOptions = splitControlSelections(mergeChatOptionsOverride(options, optionsOverride));
+      const requestOptions = splitControlSelections(mergedOptions);
       const completed = await streamTemporaryChatMessage(
         token,
         {
           sessionID: sessionIDRef.current,
           clientRunID,
           model: selectedModel,
+          taskType: task,
           options: requestOptions.options,
           controls: requestOptions.controls,
-          selectedToolIDs: selectedToolIDs.length > 0 ? selectedToolIDs : undefined,
-          skillIDs: selectedSkillIDs.length > 0 ? selectedSkillIDs : undefined,
-          knowledgeBaseIDs: selectedKnowledgeBaseIDs.length > 0 ? selectedKnowledgeBaseIDs : undefined,
-          htmlVisualPrompt: htmlVisualPromptEnabled || undefined,
-          uiComponentIDs: uiComponentIDs.length > 0 ? uiComponentIDs : undefined,
-          uiBlockVersion: uiComponentIDs.length > 0 ? UI_BLOCK_FORMAT_VERSION : undefined,
+          selectedToolIDs: !images && selectedToolIDs.length > 0 ? selectedToolIDs : undefined,
+          skillIDs: !images && selectedSkillIDs.length > 0 ? selectedSkillIDs : undefined,
+          knowledgeBaseIDs: !images && selectedKnowledgeBaseIDs.length > 0 ? selectedKnowledgeBaseIDs : undefined,
+          htmlVisualPrompt: (!images && htmlVisualPromptEnabled) || undefined,
+          uiComponentIDs: !images && uiComponentIDs.length > 0 ? uiComponentIDs : undefined,
+          uiBlockVersion: !images && uiComponentIDs.length > 0 ? UI_BLOCK_FORMAT_VERSION : undefined,
           uiStates: turnUIStates.length > 0 ? turnUIStates : undefined,
           messages: preparedRequest.messages,
         },
@@ -518,6 +540,7 @@ export function useChatTemporaryRuntime({
             liveRunIDsRef.current.add(clientRunID);
             upsertLiveUpstreamThinkTrace(clientRunID, event);
           },
+          onTemporaryImageChunk: images?.append,
           onUsage: (event) => {
             updateMessage(assistantID, (message) => ({
               ...message,
@@ -544,7 +567,12 @@ export function useChatTemporaryRuntime({
         throw new DOMException("The operation was aborted", "AbortError");
       }
       const mappedAssistant = mapServerMessage(completed.assistantMessage);
-      historyRef.current = [
+      const generated = images?.finish().map((file) => temporaryImageAttachment(file, createSecureUUID()));
+      for (const attachment of generated ?? []) {
+        retainedAttachmentsRef.current.set(attachment.fileID, attachment);
+      }
+      // A later text turn must not replay image inputs, outputs or object URLs.
+      historyRef.current = images ? baseHistory : [
         ...baseHistory,
         userHistory,
         { role: "assistant", content: completed.assistantMessage.content },
@@ -552,6 +580,8 @@ export function useChatTemporaryRuntime({
       updateMessage(assistantID, (message) => ({
         ...message,
         content: completed.assistantMessage.content,
+        attachments: generated?.map(toMessageAttachment),
+        localAttachments: generated,
         streaming: false,
         failed: false,
         inputTokens: completed.userMessage.inputTokens,
@@ -617,6 +647,7 @@ export function useChatTemporaryRuntime({
     finishSending,
     htmlVisualPromptEnabled,
     model,
+    modelOption,
     onAttachmentsConsumed,
     onDraftChange,
     options,
@@ -710,7 +741,7 @@ export function useChatTemporaryRuntime({
       }
       updateMessage(turn.message.id, (current) => ({ ...current, content: nextContent }));
       const historyEntry = historyRef.current[turn.message.historyOffset];
-      if (historyEntry?.role === "user") {
+      if (!turn.message.imageTurn && historyEntry?.role === "user") {
         const nextHistory = historyRef.current.slice();
         nextHistory[turn.message.historyOffset] = { ...historyEntry, content: nextContent };
         historyRef.current = nextHistory;
@@ -735,6 +766,7 @@ export function useChatTemporaryRuntime({
       return false;
     }
     const assistant = messagesRef.current[assistantIndex];
+    if (assistant.contentType === "image") return false;
     const turn = resolveUserTurn(message);
     if (!turn) {
       toast.error(t("failed"));
@@ -770,6 +802,7 @@ export function useChatTemporaryRuntime({
     sendText,
     stop,
     loadAttachmentContent,
+    getImageFile,
     onRetryUserMessage: retryMessage,
     onRetryAssistantMessage: retryMessage,
     onEditUserMessage: editUserMessage,
