@@ -222,6 +222,16 @@ type integrationSubscriptionRequest struct {
 	IdentitySubject  string `json:"identitySubject"`
 }
 
+type integrationSubscriptionExpiryRequest struct {
+	UserID            uint      `json:"userID"`
+	SubscriptionID    uint      `json:"subscriptionID"`
+	ExpectedExpiresAt time.Time `json:"expectedExpiresAt"`
+	ExpiresAt         time.Time `json:"expiresAt"`
+	Revoke            bool      `json:"revoke,omitempty"`
+	IdentityProvider  string    `json:"identityProvider"`
+	IdentitySubject   string    `json:"identitySubject"`
+}
+
 func (h *IntegrationHandler) topup(c *gin.Context) {
 	var req integrationTopupRequest
 	if !decodeIntegrationRequest(c, &req) {
@@ -246,12 +256,16 @@ func (h *IntegrationHandler) subscription(c *gin.Context) {
 }
 
 func (h *IntegrationHandler) subscriptionExpiry(c *gin.Context) {
-	var req domain.ExternalSubscriptionExpiryChange
+	var req integrationSubscriptionExpiryRequest
 	if !decodeIntegrationRequest(c, &req) {
 		return
 	}
-	req.ExpiresAt = req.ExpiresAt.UTC().Truncate(time.Microsecond)
-	if err := h.service.UpdateSubscriptionExpiry(c.Request.Context(), req); err != nil {
+	expiresAt := req.ExpiresAt.UTC().Truncate(time.Microsecond)
+	if err := h.service.UpdateSubscriptionExpiry(c.Request.Context(), domain.ExternalSubscriptionExpiryChange{
+		UserID: req.UserID, SubscriptionID: req.SubscriptionID,
+		ExpectedExpiresAt: req.ExpectedExpiresAt, ExpiresAt: expiresAt, Revoke: req.Revoke,
+		IdentityProvider: req.IdentityProvider, IdentitySubject: req.IdentitySubject,
+	}); err != nil {
 		integrationError(c, err)
 		return
 	}
@@ -259,7 +273,7 @@ func (h *IntegrationHandler) subscriptionExpiry(c *gin.Context) {
 		response.Success(c, gin.H{"subscriptionID": req.SubscriptionID, "revoked": true})
 		return
 	}
-	response.Success(c, gin.H{"subscriptionID": req.SubscriptionID, "expiresAt": req.ExpiresAt.UTC()})
+	response.Success(c, gin.H{"subscriptionID": req.SubscriptionID, "expiresAt": expiresAt})
 }
 
 func (h *IntegrationHandler) fulfill(c *gin.Context, input domain.ExternalOrderInput) {
