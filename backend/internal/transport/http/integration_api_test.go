@@ -304,26 +304,60 @@ func TestBillingIntegrationEngineLifecycle(t *testing.T) {
 	if first != string(ok("POST", "/integration/subscriptions", sub)) {
 		t.Fatal("repricing changed the original order receipt")
 	}
-	change := domain.ExternalSubscriptionExpiryChange{
-		UserID: user.ID, SubscriptionID: current.SubscriptionID, IdentityProvider: "steadyllm", IdentitySubject: "10086",
-		ExpectedExpiresAt: current.ExpiresAt, ExpiresAt: current.ExpiresAt.Add(24 * time.Hour),
-	}
-	adjust := func() string {
+	// Use the caller's JSON keys independently of the domain and HTTP structs.
+	const expiryPath = "/integration/subscriptions/expiry"
+	expiryBody := func(expected time.Time, fields map[string]any) string {
 		t.Helper()
-		body, err := json.Marshal(change)
+		fields["userID"] = user.ID
+		fields["subscriptionID"] = current.SubscriptionID
+		fields["identityProvider"] = "steadyllm"
+		fields["identitySubject"] = "10086"
+		fields["expectedExpiresAt"] = expected
+		body, err := json.Marshal(fields)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return string(body)
 	}
-	ok("POST", "/integration/subscriptions/expiry", adjust())
-	newEnd := change.ExpiresAt
-	change.ExpiresAt, change.Revoke = time.Time{}, true
-	if rec := call("POST", "/integration/subscriptions/expiry", integrationToken, adjust()); rec.Code != http.StatusConflict {
+	checkReceipt := func(body, key string, want any) {
+		t.Helper()
+		var result struct {
+			Data map[string]any `json:"data"`
+		}
+		raw := ok("POST", expiryPath, body)
+		if err := json.Unmarshal(raw, &result); err != nil || len(result.Data) != 2 ||
+			result.Data["subscriptionID"] != float64(current.SubscriptionID) || result.Data[key] != want {
+			t.Fatalf("expiry receipt: %s err=%v", raw, err)
+		}
+	}
+	newEnd := current.ExpiresAt.UTC().Add(24 * time.Hour).Truncate(time.Microsecond)
+	wireEnd := newEnd.Add(789 * time.Nanosecond).In(time.FixedZone("UTC+8", 8*60*60))
+	extend := expiryBody(current.ExpiresAt, map[string]any{"expiresAt": wireEnd})
+	if rec := call("POST", expiryPath, "invalid", extend); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthorized adjustment: %d", rec.Code)
+	}
+	for name, invalid := range map[string]map[string]any{
+		"invalid timestamp": {"expiresAt": "not-a-date"},
+		"unknown field":     {"expiresAt": wireEnd, "unknown": true},
+		"extend and revoke": {"expiresAt": wireEnd, "revoke": true},
+		"missing action":    {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := call("POST", expiryPath, integrationToken, expiryBody(current.ExpiresAt, invalid))
+			if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"errorCode":"integration.invalid_input"`) {
+				t.Fatalf("invalid expiry request: %d %s", rec.Code, rec.Body.String())
+			}
+		})
+	}
+	checkReceipt(extend, "expiresAt", newEnd.Format(time.RFC3339Nano))
+	checkReceipt(extend, "expiresAt", newEnd.Format(time.RFC3339Nano)) // Retry after a lost response.
+	// Older callers also sent a zero expiresAt when revoking.
+	stale := expiryBody(current.ExpiresAt, map[string]any{"revoke": true, "expiresAt": time.Time{}})
+	if rec := call("POST", expiryPath, integrationToken, stale); rec.Code != http.StatusConflict ||
+		!strings.Contains(rec.Body.String(), `"errorCode":"integration.subscription_changed"`) {
 		t.Fatalf("stale revocation: %d %s", rec.Code, rec.Body.String())
 	}
-	change.ExpectedExpiresAt = newEnd
-	ok("POST", "/integration/subscriptions/expiry", adjust())
+	checkReceipt(expiryBody(newEnd, map[string]any{"revoke": true}), "revoked", true)
 	if err := json.Unmarshal(ok("GET", fmt.Sprintf("/integration/users/%d/billing", user.ID), ""), &account); err != nil {
 		t.Fatal(err)
 	}
