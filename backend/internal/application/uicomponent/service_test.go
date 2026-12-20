@@ -207,6 +207,59 @@ func TestCatalogPromptStaticFormatIsUnchangedWhenUndeclared(t *testing.T) {
 	}
 }
 
+func TestCatalogPromptDataTableAdviceOnlyForLiveBuiltin(t *testing.T) {
+	const legacy = "数据表格。适用：十行以上的结构化数据"
+	const live = "数据表格。适用：行数较多或需要排序、筛选的结构化数据"
+	items := domainuicomponent.Builtin()
+	i := slices.IndexFunc(items, func(c domainuicomponent.Component) bool { return c.Name == "data-table" })
+	if i < 0 || !strings.HasPrefix(items[i].Description, legacy+"。交互：") {
+		t.Fatal("the seeded table description must remain unchanged")
+	}
+	table := items[i]
+	for _, format := range []int{0, domainuicomponent.BlockFormatStatic, domainuicomponent.BlockFormatLive} {
+		prompt := CatalogPrompt(items[i:i+1], format)
+		want, absent := legacy, live
+		if format == domainuicomponent.BlockFormatLive {
+			want, absent = live, legacy
+		} else if !strings.Contains(prompt, `"props": {`) {
+			t.Fatal("legacy clients require the nested props example")
+		}
+		if !strings.Contains(prompt, "<use>"+want+"</use>") || strings.Contains(prompt, absent) ||
+			!strings.Contains(prompt, "pageSize?") || !strings.Contains(prompt, "column.type") {
+			t.Fatalf("unexpected table guidance for format %d", format)
+		}
+	}
+	if items[i].Description != table.Description {
+		t.Fatal("generating a live prompt mutated the shared catalog")
+	}
+	table.RendererKind = domainuicomponent.RendererSandbox
+	table.Description = "自定义表格"
+	if prompt := CatalogPrompt([]domainuicomponent.Component{table}, domainuicomponent.BlockFormatLive); !strings.Contains(prompt, "<use>自定义表格</use>") || strings.Contains(prompt, live) {
+		t.Fatal("sandbox components keep their own description")
+	}
+}
+
+func TestCatalogPromptHonorsDisabledWidgetAndTable(t *testing.T) {
+	repo := &fakeRepo{items: map[uint]domainuicomponent.Component{
+		1: {ID: 1, Name: "widget", RendererKind: domainuicomponent.RendererBuiltin},
+		2: {ID: 2, Name: "data-table", RendererKind: domainuicomponent.RendererBuiltin},
+		3: {ID: 3, Name: "chart", RendererKind: domainuicomponent.RendererBuiltin, Enabled: true},
+	}}
+	service := NewService(repo)
+	for _, enabled := range []bool{true, false} {
+		service.SetFeatureEnabled(func() bool { return enabled })
+		items, err := service.ResolveVisible(context.Background(), 1, []uint{1, 2, 3})
+		if err != nil {
+			t.Fatal(err)
+		}
+		prompt := CatalogPrompt(items, domainuicomponent.BlockFormatLive)
+		if strings.Contains(prompt, "widget") || strings.Contains(prompt, "data-table") ||
+			strings.Contains(prompt, `name="chart"`) != enabled || (!enabled && prompt != "") {
+			t.Fatalf("unexpected catalog with feature enabled=%t", enabled)
+		}
+	}
+}
+
 func TestCatalogPromptLiveFormat(t *testing.T) {
 	builtin := domainuicomponent.Builtin()
 	prompt := CatalogPrompt(builtin, domainuicomponent.BlockFormatLive)
@@ -268,6 +321,13 @@ func TestCatalogPromptCapabilitiesGateLiveSections(t *testing.T) {
 	}
 	for _, tc := range cases {
 		prompt := CatalogPrompt(tc.components, domainuicomponent.BlockFormatLive)
+		const check = "<check>写完回看一遍：有明确的 <use> 信号却没有组件（用户明确要纯文本时除外），或者没有信号却放了组件，都算错，按本节重写。</check>"
+		if strings.Count(prompt, check) != 1 || !strings.Contains(prompt, "组件属性平铺于顶层") || strings.Contains(prompt, "放进 props") {
+			t.Fatalf("%s: expected one self-check and top-level properties", tc.name)
+		}
+		if strings.Contains(prompt, "button.chip") != tc.widget || strings.Contains(prompt, "deeix.suggest") != tc.widget {
+			t.Fatalf("%s: widget-only guidance leaked or missing", tc.name)
+		}
 		_, choose, _ := strings.Cut(prompt, "<choose>")
 		choose, _, _ = strings.Cut(choose, "</choose>")
 		_, use, _ := strings.Cut(prompt, "  <use>满足")
@@ -312,7 +372,7 @@ func onlyCapabilitiesFor(components []domainuicomponent.Component) []domainuicom
 func TestCatalogPromptLiveStatesWhenNotToUseComponents(t *testing.T) {
 	_, when, _ := strings.Cut(liveCatalogHeader(true, true), "<when>")
 	when, _, _ = strings.Cut(when, "</when>")
-	for _, want := range []string{"不是装饰", "默认就该出组件", "该用而没用", "超过五行", "拿不准时", "工具结果", "优先于 <use>", "不要用 panel 包一个静态组件", "最多三个", "新 id", "代替回答", "<check>", "讲解公式", "定性概念", "<widget>", "由轻到重"} {
+	for _, want := range []string{"不是装饰", "默认就该出组件", "该用而没用", "超过五行", "拿不准时", "工具结果", "优先于 <use>", "不要用 panel 包一个静态组件", "最多三个", "新 id", "代替回答", "<check>", "讲解公式", "定性概念", "<widget>", "由轻到重", "多个任务或事件具有起止日期、时长或依赖关系", "直接给出成品", "仅当用户要求查看改动时才使用对照"} {
 		if !strings.Contains(when, want) {
 			t.Fatalf("expected %q in the interactive <when> section", want)
 		}
@@ -326,7 +386,9 @@ func TestCatalogPromptLiveDescribesWidgets(t *testing.T) {
 		t.Fatal("the interactive catalog must describe widgets")
 	}
 	widget, _, _ = strings.Cut(widget, "</widget>")
-	for _, want := range []string{domainuicomponent.WidgetFenceLanguage, "没有网络", "CDN", "var(--foreground)", "prefers-reduced-motion", "setState", "deeix.suggest", "Artifact", "16px", "controls", `class="stable"`, `class="on"`, `class="num"`} {
+	for _, want := range []string{domainuicomponent.WidgetFenceLanguage, "没有网络", "CDN", "var(--foreground)", "prefers-reduced-motion", "setState", "deeix.suggest", "Artifact", "16px", "controls", `class="stable"`, `class="on"`, `class="num"`,
+		"<title> 不显示", "外层不设 max-height", "var(--positive)", "var(--negative)", "var(--warning)",
+		"table", "row", "stack", "grid", "button.card", "button.chip", "badge", "aria-pressed", "4KB", "120 字"} {
 		if !strings.Contains(widget, want) {
 			t.Fatalf("expected %q in the widget section", want)
 		}

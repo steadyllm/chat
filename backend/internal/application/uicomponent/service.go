@@ -249,11 +249,11 @@ func liveUseRule(panel, widget bool) string {
 	if widget {
 		signals = append(signals, "讲解随时间变化的过程或空间结构（动画、三维示意、流场、机构运动），用 <widget>")
 	}
-	signals = append(signals, "给到或查到一组数，有趋势、分布、构成或多组对比", "过程要一步步走（排障、选型、资格判断、自测）", "有日期、时长或先后关系", "修改前后的对照")
+	signals = append(signals, "给到或查到一组数，有趋势、分布、构成或多组对比", "过程要一步步走（排障、选型、资格判断、自测）", "多个任务或事件具有起止日期、时长或依赖关系", "用户要求查看修改前后的对照")
 	return "  <use>满足任一项就出组件：" + strings.Join(signals, "；") + "。拿不准时看用户接下来会不会想改一个数、筛一遍或点一下；会，就出组件。引用工具结果时按原样放进组件，不要改写成文字。</use>"
 }
 
-const livePromptAvoid = `  <avoid>这些条件优先于 <use>，命中就退回文字或 Markdown：闲聊、观点、没有可调的量的定性概念、写作类请求（邮件、文案、代码）、一两句话就能答完；数据很少（三个以内且没有趋势的数字），直接写在正文或 Markdown 表格里；用户要可复制的纯文本、指定格式，或说过不要组件；没有可靠数据，不要为了画图编造数字，估算须在正文写明依据；组件只是把正文已有的内容再摆一遍；用组件代替回答，比如先发一张表单让用户选题材、篇幅、风格再动手，能直接回答就按合理的默认直接答，需要确认时用一句话问。</avoid>`
+const livePromptAvoid = `  <avoid>这些条件优先于 <use>，命中就退回文字或 Markdown：闲聊、观点、没有可调的量的定性概念、一两句话就能答完；写作类请求（邮件、文案、代码）直接给出成品，仅当用户要求查看改动时才使用对照；数据很少（三个以内且没有趋势的数字），直接写在正文或 Markdown 表格里；用户要可复制的纯文本、指定格式，或说过不要组件；没有可靠数据，不要为了画图编造数字，估算须在正文写明依据；组件只是把正文已有的内容再摆一遍；用组件代替回答，比如先发一张表单让用户选题材、篇幅、风格再动手，能直接回答就按合理的默认直接答，需要确认时用一句话问。</avoid>`
 
 func liveChooseRule(panel, widget bool) string {
 	tiers := []string{"目录组件"}
@@ -276,7 +276,7 @@ func liveChooseRule(panel, widget bool) string {
 const livePromptRules = `  <followup>用户在组件里的改动会在下一轮以 ui_state 提供。追问已有组件时，直接用其中的当前值作答，不要让用户复述，也不重复输出同一个块；用户要求改组件时，输出一个新块（新 id），初始值取用户当前的值。</followup>
   <check>写完回看一遍：有明确的 <use> 信号却没有组件（用户明确要纯文本时除外），或者没有信号却放了组件，都算错，按本节重写。</check>
 </when>
-<syntax>语言标识为 ` + "`" + domainuicomponent.FenceLanguage + "`" + ` 的代码块，内容是 JSON：component、id（简短英文，只用字母、数字、- 和 _，对话内唯一）与组件属性；属性可以平铺在顶层，也可以放进 props。字符串内的英文双引号写成 \"，不要尾随逗号或注释。代码块放在正文中它所属的位置，前后用自然语言承接，不要在组件外重复组件里的数据。
+<syntax>语言标识为 ` + "`" + domainuicomponent.FenceLanguage + "`" + ` 的代码块，内容是 JSON：component、id（简短英文，只用字母、数字、- 和 _，对话内唯一），组件属性平铺于顶层。字符串内的英文双引号写成 \"，不要尾随逗号或注释。代码块放在正文中它所属的位置，前后用自然语言承接，不要在组件外重复组件里的数据。
 ` + "```" + domainuicomponent.FenceLanguage + `
 {"component": "stat-grid", "id": "kpi-week", "title": "本周指标", "items": [{"label": "日活", "value": "128,430", "delta": "+4.2%", "trend": "up"}]}
 ` + "```" + `</syntax>`
@@ -306,11 +306,12 @@ var livePromptPanel = `<live>
 
 // livePromptWidget 只在勾选了 widget 时出现。
 const livePromptWidget = `<widget>
-  <use>讲解需要动画、时间推进、三维或透视示意、粒子与流场、几何作图、机构或工程过程演示，而 panel 与 scene 表达不了时，在正文里写一个内联交互图解。用户要完整网页、小游戏或可下载的代码时仍用 html Artifact。</use>
-  <format>语言标识为 ` + "`" + domainuicomponent.WidgetFenceLanguage + "`" + ` 的代码块，内容是自包含的 HTML 片段，不写 html、head、body 标签：<title> 写图解标题，<style> 与 <script> 内联，用 SVG 或 canvas 绘制，图例、播放控件、说明文字都放在图解里。它在沙箱里运行且没有网络：不要引用外部脚本、样式、字体、图片或 CDN，不要用 alert、prompt、表单提交、localStorage、cookie。代码块写完后才会运行。</format>
-  <design>宽度占满容器，高度不超过 640px；颜色只用主题变量 var(--foreground)、var(--muted-foreground)、var(--primary)、var(--border)、var(--card)、var(--chart-1) 到 var(--chart-5)，深色与浅色都要可读，背景留透明；标签不要压在图形上；有动画时提供播放与暂停，并尊重 prefers-reduced-motion；代码控制在 12KB 以内，写得完整，不要省略号或待补充。</design>
-  <layout>宿主已留出 16px 内边距，并给 button、select、input 设好了与界面一致的样式，外层不要再加边距，控件不要另写样式。从上到下：标题与一句说明、图形、随图形变化的说明文字、控件行。控件放进一个 class="controls" 的容器排成一行（播放/暂停、速度、进度），按下状态用 aria-pressed="true"。随状态变化的文字不要直接改写：把每种情况的文案都写成 class="stable" 容器的子元素，当前那段加 class="on"，切换时只移动 on，容器高度自动取最长那段；变化的数字加 class="num" 并给最小宽度。控件不能因为文字长短或行数变化而移动。追问不要自己写输入框或按钮：调用 deeix.suggest("问题") 给出一个用户可能想问的完整问题（120 字以内，可以带上当前的参数），宿主会在图解下方显示与界面一致的追问框，用户可以改写后发送；状态变化时可以再次调用来更新。</layout>
-  <api>window.deeix.getState()、onState(fn)、setState({名: 值}) 保存用户的选择（名用字母、数字、- 和 _，值是 JSON，合计 4KB 内）：刷新后恢复，下一轮以 ui_state 提供给你。deeix.suggest("文字") 设置图解下方的追问，传空字符串则不显示。deeix.onTheme(fn) 在用户切换深浅色时回调。</api>
+  <use>已选组件难以演示动画、三维、流场、几何或机构运动时，用内联图解。完整网页、小游戏或可下载的代码仍用 html Artifact。</use>
+  <format>语言标识为 ` + "`" + domainuicomponent.WidgetFenceLanguage + "`" + `，写自包含 HTML 片段，省略 html、head、body。<title> 不显示，另写可见标题。内联 <style>、<script>，用 SVG 或 canvas 绘图。沙箱没有网络，禁止外部脚本、样式、字体、图片及 CDN，不用 alert、prompt、表单提交、localStorage 或 cookie。写完才运行，代码完整且在 12KB 内。</format>
+  <design>满宽，高度自适应，超过 640px 则分组或折叠，外层不设 max-height 或滚动区。颜色只用主题变量 var(--foreground)、var(--muted-foreground)、var(--primary)（选中与关键结果）、var(--border)、var(--card)、var(--chart-1) 至 var(--chart-5)（仅数据系列），状态用 var(--positive)、var(--negative)、var(--warning)。深浅色都要可读，标签不遮挡图形。动画提供播放与暂停，尊重 prefers-reduced-motion。</design>
+  <layout>宿主已留 16px 内边距，外层透明，不加边距、边框或阴影。沿用 button、select、input、table 样式。h4 分组，row 横排、stack 纵排、grid 自适应网格。用 class="card" 分块，卡片不嵌套；label 配 value 显示说明与数值，badge 可叠加 positive、negative、warning。可选卡片用 button.card，选项用 button.chip，选中加 aria-pressed="true"。
+    依次放标题、图形与图例、动态说明、class="controls" 控件行。各状态文案写作 class="stable" 的子元素，当前项加 class="on"，切换只移动 on，避免控件跳动。变化的数字加 class="num" 并设最小宽度，数值列右对齐。</layout>
+  <api>window.deeix.getState()、onState(fn)、setState({名: 值}) 保存用户选择（名限字母、数字、- 和 _，值为 JSON，合计 4KB 内），刷新后恢复，下一轮以 ui_state 提供。deeix.onTheme(fn) 响应主题切换。追问不自绘输入框或按钮，用 deeix.suggest("问题") 预填完整问题（120 字内），用户可修改后发送。可再次调用更新，传空字符串隐藏。</api>
 </widget>`
 
 // CatalogPrompt 生成注入系统提示词的组件目录层。blockFormat 是客户端声明的块格式：静态格式（及未声明）
@@ -352,6 +353,9 @@ func CatalogPrompt(components []domainuicomponent.Component, blockFormat int) st
 		}
 		builder.WriteString(">\n    <use>")
 		use, _, _ := strings.Cut(component.Description, descriptionInteractions)
+		if live && component.RendererKind == domainuicomponent.RendererBuiltin && component.Name == domainuicomponent.BuiltinDataTable {
+			use = "数据表格。适用：行数较多或需要排序、筛选的结构化数据"
+		}
 		builder.WriteString(use)
 		builder.WriteString("</use>\n    <props>")
 		props, rules, hasRules := strings.Cut(component.PropsSummary, propsRulesSeparator)
