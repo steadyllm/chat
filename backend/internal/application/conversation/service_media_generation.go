@@ -730,7 +730,7 @@ func emitMediaImageDelta(onEvent func(string, map[string]any) error, event llm.G
 
 // generateMediaImage 共享模型的流式能力判断。临时图片仅在审核完成后发送最终结果。
 func (s *Service) generateMediaImage(ctx context.Context, routeConfig llm.RouteConfig, capabilities string, generateInput llm.GenerateInput, onEvent func(string, map[string]any) error) (*llm.GenerateOutput, error) {
-	if mediaImageStreamEnabled(routeConfig.Protocol, routeConfig.UpstreamModel, capabilities) {
+	if mediaImageStreamEnabled(routeConfig.Protocol, routeConfig.UpstreamModel, capabilities, generateInput.Ephemeral) {
 		return s.llmClient.GenerateStream(ctx, routeConfig, generateInput, func(event llm.GenerateStreamEvent) error {
 			if event.Usage != (llm.Usage{}) && onEvent != nil {
 				if streamErr := onEvent("usage", map[string]any{
@@ -752,8 +752,22 @@ func (s *Service) generateMediaImage(ctx context.Context, routeConfig llm.RouteC
 	return s.llmClient.Generate(ctx, routeConfig, generateInput)
 }
 
-func mediaImageStreamEnabled(protocol string, upstreamModel string, capabilitiesJSON string) bool {
-	return llm.SupportsImageGenerationStream(protocol, upstreamModel) && !mediaImageStreamExplicitlyDisabled(capabilitiesJSON)
+func mediaImageStreamEnabled(protocol string, upstreamModel string, capabilitiesJSON string, ephemeral bool) bool {
+	if !llm.SupportsImageGenerationStream(protocol, upstreamModel) {
+		return false
+	}
+	var caps mediaImageCapabilities
+	if json.Unmarshal([]byte(capabilitiesJSON), &caps) == nil && caps.Image.Stream != nil {
+		return *caps.Image.Stream
+	}
+	// 临时图片在审核后一次展示。OpenAI 兼容网关未声明支持流式时，
+	// 直接使用普通请求，避免先失败再重试造成重复上游调用。
+	switch llm.NormalizeAdapter(protocol) {
+	case llm.AdapterOpenAIImageGenerations, llm.AdapterOpenAIImageEdits:
+		return !ephemeral
+	default:
+		return true
+	}
 }
 
 func withGeminiInteractionResponseType(options map[string]any, responseType string) map[string]any {
@@ -770,18 +784,6 @@ func withGeminiInteractionResponseType(options map[string]any, responseType stri
 	format["type"] = strings.TrimSpace(responseType)
 	next["response_format"] = format
 	return next
-}
-
-func mediaImageStreamExplicitlyDisabled(capabilitiesJSON string) bool {
-	raw := strings.TrimSpace(capabilitiesJSON)
-	if raw == "" {
-		return false
-	}
-	var caps mediaImageCapabilities
-	if err := json.Unmarshal([]byte(raw), &caps); err != nil {
-		return false
-	}
-	return caps.Image.Stream != nil && !*caps.Image.Stream
 }
 
 // mediaArtifactSource 描述生成制品来自哪条路由，决定下载时使用的客户端与凭据。

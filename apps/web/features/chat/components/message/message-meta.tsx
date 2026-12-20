@@ -1011,6 +1011,7 @@ function QuickMemoryPin({ disabled }: { disabled?: boolean }) {
 
 export function AssistantMessageMeta({
   item,
+  temporaryImage = false,
   busy,
   reaction,
   onCycleBranch,
@@ -1033,6 +1034,7 @@ export function AssistantMessageMeta({
   showBranchNavigator = true,
 }: {
   item: ChatMetaMessage;
+  temporaryImage?: boolean;
   busy: boolean;
   reaction: AssistantReaction;
   onCycleBranch: (parentPublicID: string | null, direction: "previous" | "next") => void;
@@ -1125,41 +1127,45 @@ export function AssistantMessageMeta({
           <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
             {!readOnly ? (
               <>
-                <MetaIconButton
-                  label={t("copyReply")}
-                  disabled={!item.publicID}
-                  onClick={onCopy}
-                >
-                  {copySucceeded ? (
-                    <Check strokeWidth={1.8} animate="default" />
-                  ) : (
-                    <Copy strokeWidth={1.8} animateOnHover="default" />
-                  )}
-                </MetaIconButton>
-                {canEdit ? (
-                  <MetaIconButton
-                    label={t("editReply")}
-                    onClick={onEdit}
-                  >
-                    <Brush strokeWidth={1.8} animateOnHover="default" />
-                  </MetaIconButton>
+                {!temporaryImage ? (
+                  <>
+                    <MetaIconButton
+                      label={t("copyReply")}
+                      disabled={!item.publicID}
+                      onClick={onCopy}
+                    >
+                      {copySucceeded ? (
+                        <Check strokeWidth={1.8} animate="default" />
+                      ) : (
+                        <Copy strokeWidth={1.8} animateOnHover="default" />
+                      )}
+                    </MetaIconButton>
+                    {canEdit ? (
+                      <MetaIconButton
+                        label={t("editReply")}
+                        onClick={onEdit}
+                      >
+                        <Brush strokeWidth={1.8} animateOnHover="default" />
+                      </MetaIconButton>
+                    ) : null}
+                    <MetaIconButton
+                      label={t("likeReply")}
+                      className={reaction === "up" ? "text-foreground" : undefined}
+                      disabled={messagePending}
+                      onClick={() => onReact(reaction === "up" ? null : "up")}
+                    >
+                      <ThumbsUp strokeWidth={1.8} animateOnHover="default" />
+                    </MetaIconButton>
+                    <MetaIconButton
+                      label={t("dislikeReply")}
+                      className={reaction === "down" ? "text-foreground" : undefined}
+                      disabled={messagePending}
+                      onClick={() => onReact(reaction === "down" ? null : "down")}
+                    >
+                      <ThumbsDown strokeWidth={1.8} animateOnHover="default" />
+                    </MetaIconButton>
+                  </>
                 ) : null}
-                <MetaIconButton
-                  label={t("likeReply")}
-                  className={reaction === "up" ? "text-foreground" : undefined}
-                  disabled={messagePending}
-                  onClick={() => onReact(reaction === "up" ? null : "up")}
-                >
-                  <ThumbsUp strokeWidth={1.8} animateOnHover="default" />
-                </MetaIconButton>
-                <MetaIconButton
-                  label={t("dislikeReply")}
-                  className={reaction === "down" ? "text-foreground" : undefined}
-                  disabled={messagePending}
-                  onClick={() => onReact(reaction === "down" ? null : "down")}
-                >
-                  <ThumbsDown strokeWidth={1.8} animateOnHover="default" />
-                </MetaIconButton>
                 {canRetry ? (
                   <MetaIconButton
                     label={t("retryReply")}
@@ -1192,7 +1198,7 @@ export function AssistantMessageMeta({
                     onFork={onFork}
                   />
                 ) : null}
-                <QuickMemoryPin disabled={messagePending} />
+                {!temporaryImage ? <QuickMemoryPin disabled={messagePending} /> : null}
               </>
             ) : null}
             {canShowBranchNavigator ? <BranchSwitcher item={item} onCycle={onCycleBranch} /> : null}

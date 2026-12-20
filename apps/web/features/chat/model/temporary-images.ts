@@ -40,7 +40,7 @@ export function temporaryImageCollector() {
 
 export function temporaryImageAttachment(file: File, id: string): PendingAttachment {
   return {
-    fileID: "temporary_" + id,
+    fileID: `temporary_${id}`,
     fileName: file.name,
     fileCategory: "image",
     mimeType: file.type,

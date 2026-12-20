@@ -1,10 +1,11 @@
 "use client";
 
-import { createSecureUUID } from "@/shared/lib/secure-id";
 import { useTranslations } from "next-intl";
 import * as React from "react";
 import { toast } from "sonner";
 import { toPendingAttachment } from "@/features/chat/model/message-submit";
+import { temporaryImageAttachment } from "@/features/chat/model/temporary-images";
+import { createSecureUUID } from "@/shared/lib/secure-id";
 import type { ChatModelOption, PendingAttachment } from "@/features/chat/types/chat-runtime";
 import type { MessageAttachment } from "@/features/chat/types/messages";
 import type { FileObjectDTO } from "@/shared/api/file-types";
@@ -49,13 +50,10 @@ export function useChatMediaAttachmentActions({
       }
 
       if (alreadyAttached && localFile) return;
-      const pendingAttachment = toPendingAttachment(attachment);
-      if (localFile) {
-        // The composer owns a separate URL. Removing the edit input must not revoke the original preview.
-        pendingAttachment.fileID = "temporary_" + createSecureUUID();
-        pendingAttachment.localFile = localFile;
-        pendingAttachment.previewURL = URL.createObjectURL(localFile);
-      }
+      // The composer owns a separate URL so removing the edit input preserves the original preview.
+      const pendingAttachment = localFile
+        ? temporaryImageAttachment(localFile, createSecureUUID())
+        : toPendingAttachment(attachment);
       setAttachments((previous) => {
         if (previous.some((item) => item.fileID === pendingAttachment.fileID)) {
           return previous;
