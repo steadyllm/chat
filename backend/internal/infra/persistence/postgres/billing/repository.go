@@ -149,6 +149,37 @@ func (r *Repo) GetPriceByID(ctx context.Context, priceID uint) (*domainbilling.P
 	}, nil
 }
 
+// UpdatePublicSubscriptionPrice only changes the amount on the live default row.
+func (r *Repo) UpdatePublicSubscriptionPrice(ctx context.Context, change domainbilling.SubscriptionPriceChange) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var plan models.BillingPlan
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("id = ? AND is_active = ? AND code <> ?", change.PlanID, true, "free").First(&plan).Error; err != nil {
+			return dberror.Translate(err)
+		}
+		var defaults []models.BillingPrice
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("plan_id = ? AND is_active = ? AND is_default = ?", plan.ID, true, true).
+			Limit(2).Find(&defaults).Error; err != nil {
+			return dberror.Translate(err)
+		}
+		if len(defaults) != 1 {
+			return repository.ErrExternalOrderConflict
+		}
+		price := defaults[0]
+		if price.ID != change.PriceID || price.BillingInterval != change.Interval || price.Currency != change.Currency {
+			return repository.ErrExternalOrderConflict
+		}
+		if price.AmountCents == change.AmountCents {
+			return nil
+		}
+		if price.AmountCents != change.ExpectedCents {
+			return repository.ErrExternalOrderConflict
+		}
+		return dberror.Translate(tx.Model(&price).Update("amount_cents", change.AmountCents).Error)
+	})
+}
+
 // GetPlanByID 查询套餐。
 func (r *Repo) GetPlanByID(ctx context.Context, planID uint) (*domainbilling.Plan, error) {
 	var item models.BillingPlan
