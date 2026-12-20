@@ -30,6 +30,9 @@ var Primitives = []string{
 // 旧消息里的这些块照常渲染。
 var SupersededByLive = []string{"calculator"}
 
+// BuiltinDataTable 标识内置表格。播种描述沿用静态格式的行数门槛，可交互格式单独给出选用建议。
+const BuiltinDataTable = "data-table"
+
 // 块格式能力以内置组件的形式出现在目录与选择器里，可以像组件一样勾选、由管理员停用；它们不进入 <catalog>，
 // 只决定可交互格式的目录是否说明 panel（<live>）与内联交互图解（<widget>）。
 const (
@@ -177,7 +180,7 @@ var builtinSpecs = []builtinSpec{
 		Props:        "{title?, tasks: [{id?, name, start, end?, days?: number, group?, progress?: 0-100, milestone?: boolean, depends?: string[]}]}",
 	},
 	{
-		Name:         "data-table",
+		Name:         BuiltinDataTable,
 		Version:      1,
 		What:         "数据表格",
 		When:         "十行以上的结构化数据",
