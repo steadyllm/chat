@@ -32053,6 +32053,14 @@ const docTemplate = `{
                         "type": "integer"
                     }
                 },
+                "taskType": {
+                    "type": "string",
+                    "enum": [
+                        "chat",
+                        "image_generation",
+                        "image_edit"
+                    ]
+                },
                 "uiBlockVersion": {
                     "description": "UIBlockVersion 语义同 SendMessageRequest.uiBlockVersion。",
                     "type": "integer",

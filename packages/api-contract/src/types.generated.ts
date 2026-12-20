@@ -4423,6 +4423,7 @@ export interface TemporaryChatMessageRequest {
   sessionID: string;
   /** @maxItems 128 */
   skillIDs?: number[];
+  taskType?: "chat" | "image_generation" | "image_edit";
   /**
    * UIBlockVersion 语义同 SendMessageRequest.uiBlockVersion。
    * @min 1

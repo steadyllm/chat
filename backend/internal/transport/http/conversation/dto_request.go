@@ -154,6 +154,7 @@ type MessageUIStateInputRequest struct {
 // TemporaryChatMessageRequest 是仅在当前页面内维护的临时对话请求。
 // 历史正文和请求级附件由浏览器逐轮提交，服务端不创建会话、消息或文件记录。
 type TemporaryChatMessageRequest struct {
+	TaskType         string                        `json:"taskType,omitempty" binding:"omitempty,oneof=chat image_generation image_edit"`
 	SessionID        string                        `json:"sessionID" binding:"required,max=64"`
 	ClientRunID      string                        `json:"clientRunID" binding:"required,max=64"`
 	Model            string                        `json:"model" binding:"required,max=128"`

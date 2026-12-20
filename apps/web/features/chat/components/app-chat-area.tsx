@@ -673,6 +673,7 @@ export function AppChatArea() {
     active: temporaryMode,
     draft,
     model: selectedPlatformModelName,
+    modelOption: selectedModel,
     options: requestOptions,
     selectedToolIDs: temporarySelectedToolIDs,
     selectedSkillIDs: temporarySelectedSkillIDs,
@@ -905,7 +906,9 @@ export function AppChatArea() {
                   selectedPlatformModelName={selectedPlatformModelName}
                   onModelChange={setSelectedPlatformModelName}
                   onModelCatalogRefresh={refreshModelCatalogForComposer}
-                  onEditImageAttachment={onEditGeneratedImageAttachment}
+                  onEditImageAttachment={temporaryMode
+                    ? (attachment, source) => onEditGeneratedImageAttachment(attachment, source, temporaryRuntime.getImageFile(attachment))
+                    : onEditGeneratedImageAttachment}
                   onExtendVideoAttachment={onExtendGeneratedVideoAttachment}
                   onOpenCodeArtifact={artifactWorkspace.openArtifact}
                   onOpenUIBlock={artifactWorkspace.openBlock}

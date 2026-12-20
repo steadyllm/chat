@@ -9768,6 +9768,12 @@ definitions:
           type: integer
         maxItems: 128
         type: array
+      taskType:
+        enum:
+        - chat
+        - image_generation
+        - image_edit
+        type: string
       uiBlockVersion:
         description: UIBlockVersion 语义同 SendMessageRequest.uiBlockVersion。
         maximum: 2

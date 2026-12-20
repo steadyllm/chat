@@ -184,6 +184,7 @@ const STREAM_MESSAGE_EVENT_TYPES = [
   "usage",
   "media_status",
   "media_image_delta",
+  "temporary_image_chunk",
   "completed",
   "moderation_checking",
   "moderation_blocked",
@@ -370,6 +371,11 @@ function handleStreamEvent(event: ParsedStreamEvent, options: ConversationStream
 
   if (event.type === "media_status") {
     options.onMediaStatus?.(event);
+    return null;
+  }
+
+  if (event.type === "temporary_image_chunk") {
+    options.onTemporaryImageChunk?.(event);
     return null;
   }
 
@@ -1299,6 +1305,7 @@ export type ConversationStreamOptions = {
   onFileProc?: (message: string) => void;
   onRagSearch?: (message: string) => void;
   onMediaStatus?: (event: Extract<StreamMessageEvent, { type: "media_status" }>) => void;
+  onTemporaryImageChunk?: (event: Extract<StreamMessageEvent, { type: "temporary_image_chunk" }>) => void;
   onMediaImageDelta?: (event: Extract<StreamMessageEvent, { type: "media_image_delta" }>) => void;
   onCompactDone?: (event: CompactDoneEvent) => void;
   onProcessUpdate?: (event: Extract<StreamMessageEvent, { type: "process_update" }>) => void;

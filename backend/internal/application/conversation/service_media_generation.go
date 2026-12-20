@@ -395,28 +395,7 @@ func (s *Service) StreamMediaImage(ctx context.Context, input MediaImageInput) (
 		}}
 		generateInput.ImageEditMask = maskPart
 	}
-	var output *llm.GenerateOutput
-	if mediaImageStreamEnabled(routeConfig.Protocol, routeConfig.UpstreamModel, route.ModelCapabilitiesJSON) {
-		output, err = s.llmClient.GenerateStream(ctx, routeConfig, generateInput, func(event llm.GenerateStreamEvent) error {
-			if event.Usage != (llm.Usage{}) && input.OnEvent != nil {
-				if streamErr := input.OnEvent("usage", map[string]any{
-					"input_tokens":       event.Usage.InputTokens,
-					"output_tokens":      event.Usage.OutputTokens,
-					"cache_read_tokens":  event.Usage.CacheReadTokens,
-					"cache_write_tokens": event.Usage.CacheWriteTokens,
-					"reasoning_tokens":   event.Usage.ReasoningTokens,
-				}); streamErr != nil {
-					return streamErr
-				}
-			}
-			if event.GeneratedImage != nil && event.GeneratedImagePartial {
-				return emitMediaImageDelta(input.OnEvent, event)
-			}
-			return nil
-		})
-	} else {
-		output, err = s.llmClient.Generate(ctx, routeConfig, generateInput)
-	}
+	output, err := s.generateMediaImage(ctx, routeConfig, route.ModelCapabilitiesJSON, generateInput, input.OnEvent)
 	if err != nil {
 		if s.isCanceledMediaGeneration(ctx, runID, err) {
 			retErr = ErrMessageGenerationCanceled
@@ -747,6 +726,30 @@ func emitMediaImageDelta(onEvent func(string, map[string]any) error, event llm.G
 		"mime_type":      strings.TrimSpace(image.MIMEType),
 		"revised_prompt": strings.TrimSpace(image.RevisedPrompt),
 	})
+}
+
+// generateMediaImage 共享模型的流式能力判断。临时图片仅在审核完成后发送最终结果。
+func (s *Service) generateMediaImage(ctx context.Context, routeConfig llm.RouteConfig, capabilities string, generateInput llm.GenerateInput, onEvent func(string, map[string]any) error) (*llm.GenerateOutput, error) {
+	if mediaImageStreamEnabled(routeConfig.Protocol, routeConfig.UpstreamModel, capabilities) {
+		return s.llmClient.GenerateStream(ctx, routeConfig, generateInput, func(event llm.GenerateStreamEvent) error {
+			if event.Usage != (llm.Usage{}) && onEvent != nil {
+				if streamErr := onEvent("usage", map[string]any{
+					"input_tokens":       event.Usage.InputTokens,
+					"output_tokens":      event.Usage.OutputTokens,
+					"cache_read_tokens":  event.Usage.CacheReadTokens,
+					"cache_write_tokens": event.Usage.CacheWriteTokens,
+					"reasoning_tokens":   event.Usage.ReasoningTokens,
+				}); streamErr != nil {
+					return streamErr
+				}
+			}
+			if !generateInput.Ephemeral && event.GeneratedImage != nil && event.GeneratedImagePartial {
+				return emitMediaImageDelta(onEvent, event)
+			}
+			return nil
+		})
+	}
+	return s.llmClient.Generate(ctx, routeConfig, generateInput)
 }
 
 func mediaImageStreamEnabled(protocol string, upstreamModel string, capabilitiesJSON string) bool {

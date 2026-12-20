@@ -25,6 +25,7 @@ type TemporaryChatMessage struct {
 
 // TemporaryChatInput 描述不创建会话、消息和运行记录的临时推理请求。
 type TemporaryChatInput struct {
+	TaskType                string
 	UserID                  uint
 	RequestID               string
 	SessionID               string
@@ -63,6 +64,10 @@ func (s *Service) StreamTemporaryChat(
 	input.Options, input.Controls = restrictUserChatOptions(input.Options, input.Controls, input.AllowRawOptions)
 	if s.routeResolver == nil || s.llmClient == nil {
 		return nil, ErrModelRouteNotConfigured
+	}
+
+	if input.TaskType == channel.TaskTypeImageGeneration || input.TaskType == channel.TaskTypeImageEdit {
+		return s.streamTemporaryImage(ctx, input)
 	}
 
 	startedAt := time.Now()
@@ -396,6 +401,24 @@ func ValidateTemporaryChatInput(input TemporaryChatInput) error {
 	}
 	if len(input.Messages) == 0 || len(input.Messages) > 100 {
 		return ErrInvalidMessageContent
+	}
+	switch input.TaskType {
+	case "", channel.TaskTypeChat:
+	case channel.TaskTypeImageGeneration, channel.TaskTypeImageEdit:
+		if len(input.Messages) != 1 || input.Messages[0].Role != "user" || strings.TrimSpace(input.Messages[0].Content) == "" {
+			return ErrInvalidMessageContent
+		}
+		if input.TaskType == channel.TaskTypeImageGeneration && len(input.Attachments) != 0 {
+			return ErrMediaImageGenerationRejectsInputs
+		}
+		if input.TaskType == channel.TaskTypeImageEdit && len(input.Attachments) == 0 {
+			return ErrMediaImageEditInputRequired
+		}
+		if len(input.Attachments) > maxMediaImageEditInputImages {
+			return ErrMediaImageEditTooManyInputs
+		}
+	default:
+		return ErrInvalidMediaGenerationTask
 	}
 	if len(input.Attachments) > TemporaryChatMaxAttachments {
 		return ErrTooManyMessageFiles
