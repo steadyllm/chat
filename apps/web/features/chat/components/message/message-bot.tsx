@@ -519,6 +519,7 @@ export function ChatMessageBot({
 
       <AssistantMessageMeta
         item={item}
+        temporaryImage={temporaryImages.length > 0}
         busy={busy}
         reaction={reaction}
         onCycleBranch={onCycleMessageBranch}

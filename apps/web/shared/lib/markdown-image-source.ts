@@ -77,6 +77,9 @@ export function resolveMarkdownImageDownloadName(src: string, alt: string | unde
     return fileName;
   }
   const baseName = (alt?.trim() || "image").replace(UNSAFE_FILE_NAME_CHARS, "-");
+  if (url.protocol === "blob:" && /\.(?:png|jpe?g|webp|gif)$/i.test(baseName)) {
+    return baseName;
+  }
   return `${baseName}.png`;
 }
 

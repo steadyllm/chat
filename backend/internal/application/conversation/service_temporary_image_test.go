@@ -38,7 +38,7 @@ func (r *temporaryImageRoutes) ResolveRoute(_ context.Context, in channel.Resolv
 		return nil, channel.ErrAllRoutesUnavailable
 	}
 	r.tasks = append(r.tasks, in.TaskType)
-	return &channel.ResolvedRoute{PlatformModelName: in.PlatformModelName, UpstreamModel: "gpt-image-2", BaseURL: r.url, Protocol: protocol, ModelCapabilitiesJSON: `{"image":{"stream":false}}`}, nil
+	return &channel.ResolvedRoute{PlatformModelName: in.PlatformModelName, UpstreamModel: "gpt-image-2", BaseURL: r.url, Protocol: protocol, ModelCapabilitiesJSON: "{}"}, nil
 }
 
 func temporaryImageRequest(task string) TemporaryChatInput {
@@ -192,7 +192,7 @@ func (s *temporaryImageStreamStub) GenerateStream(_ context.Context, _ llm.Route
 func TestTemporaryImageDoesNotExposePreviewsOrInvalidOutputs(t *testing.T) {
 	gateway := &temporaryImageStreamStub{}
 	gateway.output = &llm.GenerateOutput{GeneratedImages: []llm.GeneratedImage{{B64JSON: base64.StdEncoding.EncodeToString([]byte("not an image"))}}}
-	route := &channel.ResolvedRoute{PlatformModelName: "gpt-image-2", UpstreamModel: "gpt-image-2", Protocol: llm.AdapterOpenAIImageGenerations}
+	route := &channel.ResolvedRoute{PlatformModelName: "gpt-image-2", UpstreamModel: "gpt-image-2", Protocol: llm.AdapterOpenAIImageGenerations, ModelCapabilitiesJSON: `{"image":{"stream":true}}`}
 	s := &Service{cfg: config.NewRuntime(config.Config{}), llmClient: gateway, routeResolver: &textTaskRouteResolverStub{routes: map[string]*channel.ResolvedRoute{"gpt-image-2": route}}}
 	input := temporaryImageRequest(channel.TaskTypeImageGeneration)
 	input.Options = map[string]any{"store": true, "previous_response_id": "prior"}
@@ -220,5 +220,25 @@ func TestTemporaryImageRejectsNonImageAndReleasesInput(t *testing.T) {
 	}
 	if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
 		t.Fatal("rejected input left temporary files")
+	}
+}
+
+func TestTemporaryImageStreamPolicy(t *testing.T) {
+	for _, protocol := range []string{llm.AdapterOpenAIImageGenerations, llm.AdapterOpenAIImageEdits} {
+		for _, name := range []string{"gpt-image-2", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst"} {
+			for _, tc := range []struct {
+				caps              string
+				ephemeral, normal bool
+			}{
+				{"", false, true}, {"{}", false, true}, {`{"image":{"stream":false}}`, false, false}, {`{"image":{"stream":true}}`, true, true},
+			} {
+				if mediaImageStreamEnabled(protocol, name, tc.caps, true) != tc.ephemeral || mediaImageStreamEnabled(protocol, name, tc.caps, false) != tc.normal {
+					t.Errorf("wrong stream selection for %s / %s / %s", protocol, name, tc.caps)
+				}
+			}
+		}
+	}
+	if !mediaImageStreamEnabled(llm.AdapterOpenRouterImages, "example", "{}", true) {
+		t.Error("unexpected change to another adapter")
 	}
 }
