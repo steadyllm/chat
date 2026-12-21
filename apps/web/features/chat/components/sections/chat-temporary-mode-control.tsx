@@ -97,7 +97,7 @@ export function TemporaryChatModeControl({
 
   return (
     <>
-      <div className="absolute right-0 top-2.5 z-30 hidden md:block">
+      <div className="hidden shrink-0 md:block">
         <TemporaryModeButton
           active={active}
           iconRef={desktopIconRef}

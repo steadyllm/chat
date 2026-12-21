@@ -90,6 +90,7 @@ function CompactDivider({ summaryPreview }: { summaryPreview: string }) {
 
 type ChatAreaProps = {
   title: string;
+  headerAction?: React.ReactNode;
   starred: boolean;
   canOperateConversation: boolean;
   messages: ChatAreaMessage[];
@@ -525,6 +526,7 @@ const ChatMessageRow = React.memo(function ChatMessageRow({
 
 export function ChatArea({
   title,
+  headerAction,
   starred,
   canOperateConversation,
   messages,
@@ -663,6 +665,7 @@ export function ChatArea({
             onScreenshotLatest={onScreenshotLatest}
             onScreenshotSelect={onScreenshotSelect}
           />
+          {headerAction}
           {canOperateConversation ? (
             <ConversationShareExportIconDropdown
               label={shareExportLabel}
