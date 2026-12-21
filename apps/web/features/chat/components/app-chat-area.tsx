@@ -829,6 +829,12 @@ export function AppChatArea() {
   const isConversationLoadFailed = !temporaryMode && Boolean(conversationID) && !loading && errorMsg.trim().length > 0 && visibleMessageCount === 0;
   const shouldUseCenteredComposer =
     !isConversationLoading && !isConversationLoadFailed && !composerConversationMode && displayMessages.length === 0;
+  const modeControl = !conversationID ? (
+    <TemporaryChatModeControl
+      active={temporaryMode}
+      requiresExitConfirmation={temporaryRuntime.sending || temporaryRuntime.messages.length > 0}
+    />
+  ) : null;
 
   return (
     <UIBlockRegistryProvider components={uiComponents}>
@@ -840,14 +846,9 @@ export function AppChatArea() {
       onDragLeave={onFileDragLeave}
       onDrop={onFileDrop}
     >
-      {!conversationID ? (
-        <TemporaryChatModeControl
-          active={temporaryMode}
-          requiresExitConfirmation={temporaryRuntime.sending || temporaryRuntime.messages.length > 0}
-        />
-      ) : null}
       {shouldUseCenteredComposer ? (
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          {modeControl ? <div className="absolute right-0 top-2.5 z-30">{modeControl}</div> : null}
           <ChatEmptyState
             greetingTitle={activeRouteProject?.name || greetingTitle}
             badgeLabel={activeRouteProject ? t("projectMode") : undefined}
@@ -885,6 +886,7 @@ export function AppChatArea() {
               ) : (
                 <ChatArea
                   title={temporaryMode ? t("temporary.title") : activeConversationTitle}
+                  headerAction={modeControl}
                   starred={activeConversationStarred}
                   canOperateConversation={temporaryMode ? false : canOperateConversation}
                   messages={displayMessages}
