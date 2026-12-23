@@ -10,8 +10,9 @@ import (
 
 // nativeWebviewOrigins 是官方客户端 webview 的 Origin：
 //   - 桌面端（Tauri）：macOS/Linux 为 tauri://localhost，Windows 为 http://tauri.localhost；
-//   - 移动端（Capacitor，apps/mobile）：iOS 为 capacitor://localhost，
-//     Android 为 https://capacitor.localhost（capacitor.config.ts 的 server.hostname）。
+//   - 移动端（Capacitor，apps/mobile）：capacitor.config.ts 的 server.hostname 两个平台都生效，
+//     iOS 为 capacitor://capacitor.localhost，Android 为 https://capacitor.localhost；
+//     capacitor://localhost 是 Capacitor 默认的 iOS 来源，一并放行。
 //
 // 它们是客户端内置常量，与部署方的网页域名无关，因此始终放行，避免运营方覆盖
 // CORS_ALLOW_ORIGIN 后客户端无法连接远程服务器。浏览器页面无法伪造这些 Origin
@@ -20,6 +21,7 @@ var nativeWebviewOrigins = []string{
 	"tauri://localhost",
 	"http://tauri.localhost",
 	"capacitor://localhost",
+	"capacitor://capacitor.localhost",
 	"https://capacitor.localhost",
 }
 

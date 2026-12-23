@@ -86,7 +86,7 @@ func TestCORSRejectsUnknownOrigin(t *testing.T) {
 // 运营方只配置了网页域名时，桌面端和移动端 webview 仍需能连接（预检与实际请求均放行）。
 func TestCORSAlwaysAllowsNativeOrigins(t *testing.T) {
 	allowOrigin := "https://chat.example.com"
-	for _, origin := range []string{"tauri://localhost", "http://tauri.localhost", "capacitor://localhost", "https://capacitor.localhost"} {
+	for _, origin := range []string{"tauri://localhost", "http://tauri.localhost", "capacitor://localhost", "capacitor://capacitor.localhost", "https://capacitor.localhost"} {
 		preflight := runCORS(t, allowOrigin, http.MethodOptions, map[string]string{
 			"Origin":                        origin,
 			"Access-Control-Request-Method": http.MethodGet,

@@ -39,14 +39,21 @@ async function readRefreshToken(): Promise<string> {
   }
 }
 
+// Bumped on every write to the stored session (sign-in, rotation, sign-out). A
+// refresh that started before a write must not touch storage afterwards: its
+// 401 or its rotated token belongs to the session that was replaced.
+let sessionGeneration = 0;
+
 /** Store the refresh token issued at login or rotated by a refresh. */
 export async function storeMobileSession(refreshToken: string): Promise<void> {
   if (!refreshToken) return;
+  sessionGeneration += 1;
   const storage = await secureStorage();
   await storage.set({ key: REFRESH_TOKEN_KEY, value: refreshToken });
 }
 
 export async function clearMobileSession(): Promise<void> {
+  sessionGeneration += 1;
   const storage = await secureStorage();
   try {
     await storage.remove({ key: REFRESH_TOKEN_KEY });
@@ -62,6 +69,7 @@ export async function clearMobileSession(): Promise<void> {
  * rotated one in the response body.
  */
 export async function refreshMobileSession(): Promise<MobileCredentials | null> {
+  const generation = sessionGeneration;
   const refreshToken = await readRefreshToken();
   if (!refreshToken) {
     return null;
@@ -70,13 +78,17 @@ export async function refreshMobileSession(): Promise<MobileCredentials | null> 
   try {
     data = await apiRequest<LoginData>("/api/v1/auth/refresh", { method: "POST", body: { refreshToken } });
   } catch (error) {
-    if (error instanceof ApiError && error.status === 401) {
+    if (error instanceof ApiError && error.status === 401 && generation === sessionGeneration) {
       // Revoked, expired or reused: the stored token is useless from now on.
       await clearMobileSession();
     }
     throw error;
   }
   if (!data.accessToken) {
+    return null;
+  }
+  if (generation !== sessionGeneration) {
+    // Signed in or out again meanwhile: this refresh answered for the old session.
     return null;
   }
   if (data.refreshToken) {

@@ -60,7 +60,8 @@ func TestIsNativeClientRejectsWebOrigins(t *testing.T) {
 		"tauri://localhost":                true, // macOS / Linux webview
 		"http://tauri.localhost":           true, // Windows webview
 		"HTTP://TAURI.LOCALHOST/":          true,
-		"capacitor://localhost":            true, // iOS webview（Capacitor）
+		"capacitor://localhost":            true, // iOS webview（Capacitor 默认）
+		"capacitor://capacitor.localhost":  true, // iOS webview（server.hostname）
 		"https://capacitor.localhost":      true, // Android webview（Capacitor）
 		"https://capacitor.localhost.evil": false,
 		"https://localhost":                false, // Capacitor 默认主机名不放行，必须用专用主机名
