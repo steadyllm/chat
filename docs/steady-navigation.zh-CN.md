@@ -32,7 +32,7 @@ branding:
 
 用户用 SteadyLLM 账号（身份源 slug 由 `portal_handoff_provider` / `STEADY_PORTAL_HANDOFF_PROVIDER` 指定，默认 `steadyllm`）登录 Chat 时，Core 会随授权码一起签发 refresh token（30 天，每次使用都轮换）。Chat 用数据加密密钥加密后存进 `identity_user_links.oauth_refresh_token_encrypted`，密文绑定到这条身份记录和用户，参与密钥轮换。
 
-点订阅页的「订阅/续费」「兑换码」「前往用户中心充值」或菜单里的「返回用户中心」时，前端先调 `POST /api/v1/me/portal-handoff`（`target` 为 `subscription` 或 `user_center`）。服务器用 refresh token 换新的 access token，写回轮换后的 refresh token，再调 Core 的 `POST /oauth/portal-handoff` 拿到 60 秒内有效、只能用一次的用户中心登录链接。链接必须和 `user_center_url` 同源才会返回。
+点订阅页的「订阅/续费」「兑换码」「充值」或菜单里的「返回用户中心」时，前端先调 `POST /api/v1/me/portal-handoff`（`target` 为 `subscription` 或 `user_center`）。服务器用 refresh token 换新的 access token，写回轮换后的 refresh token，再调 Core 的 `POST /oauth/portal-handoff` 拿到 60 秒内有效、只能用一次的用户中心登录链接。链接必须和 `user_center_url` 同源才会返回。
 
 任何一步失败（没存令牌、令牌被吊销、Core 不可用、超时 8 秒）都返回 `fallback: true`，前端照常打开 `subscription_url` / `user_center_url`，用户在用户中心手动登录即可。Core 拒绝 refresh token 时 Chat 清掉存储的令牌，下次用 SteadyLLM 登录会重新保存。从读出旧令牌到写回新令牌使用服务端自己的 15 秒期限，不受浏览器超时或断开影响，避免 Core 已经轮换、新令牌却没写回。同一身份的轮换在进程内串行，避免并发请求重放旧令牌导致整条令牌链被 Core 作废；多实例部署时这一保护只在单个实例内有效。设为 `off` 可关闭免登录，入口回到普通链接。
 

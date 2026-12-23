@@ -492,7 +492,7 @@
     "userCenter": {
       "subscribe": "订阅/续费",
       "manage": "订阅/续费",
-      "topUp": "前往用户中心充值",
+      "topUp": "充值",
       "redeem": "兑换码",
       "paidPrompt": "已在用户中心完成支付？刷新后即可看到最新的订阅和额度。",
       "refresh": "刷新",

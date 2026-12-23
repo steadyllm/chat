@@ -492,7 +492,7 @@
     "userCenter": {
       "subscribe": "Subscribe / Renew",
       "manage": "Subscribe / Renew",
-      "topUp": "Top up in User Center",
+      "topUp": "Top up",
       "redeem": "Redeem code",
       "paidPrompt": "Finished paying in the User Center? Refresh to see your latest subscription and quota.",
       "refresh": "Refresh",
