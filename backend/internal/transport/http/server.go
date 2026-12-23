@@ -63,6 +63,7 @@ type Modules struct {
 	Memory             *memoryhttp.Module
 	Billing            *billinghttp.Module
 	BillingIntegration *billinghttp.IntegrationHandler
+	BillingIAP         *billinghttp.IAPHandler // nil unless in-app purchases are configured (IAP_PRODUCTS)
 	Admin              *adminhttp.Module
 	ContentModeration  *contentmoderationhttp.Module
 	Announcement       *announcementhttp.Module
@@ -205,6 +206,9 @@ func NewEngine(cfg *config.Runtime, log *zap.Logger, modules Modules, hc HealthC
 		if modules.Billing != nil {
 			modules.Billing.RegisterPublicRoutes(publicAuth, gate)
 		}
+		if !snapshot.LocalMode && modules.BillingIAP != nil {
+			modules.BillingIAP.RegisterPublicRoutes(publicAuth, gate)
+		}
 	}
 
 	// A separate server-to-server credential, never an authenticated user/admin session.
@@ -234,6 +238,9 @@ func NewEngine(cfg *config.Runtime, log *zap.Logger, modules Modules, hc HealthC
 	}
 	if modules.Billing != nil {
 		modules.Billing.RegisterRoutes(authRequired, gate)
+	}
+	if !snapshot.LocalMode && modules.BillingIAP != nil {
+		modules.BillingIAP.RegisterRoutes(authRequired, gate)
 	}
 	if modules.Announcement != nil {
 		modules.Announcement.RegisterRoutes(authRequired, gate)
