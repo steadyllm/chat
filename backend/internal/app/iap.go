@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 
 	"go.uber.org/zap"
@@ -23,11 +24,13 @@ import (
 //	IAP_PRODUCTS                      JSON product catalog (billing.ParseIAPProducts)
 //	IAP_ACCOUNT_TOKEN_SECRET          64 hex characters, signs purchase account tokens; never rotate it
 //	IAP_APPLE_BUNDLE_ID               iOS bundle id; enables App Store purchases
-//	IAP_APPLE_ALLOW_SANDBOX           "false" refuses sandbox transactions (default: accepted, for TestFlight and App Review)
+//	IAP_APPLE_ALLOW_SANDBOX           "true" grants sandbox transactions to every user (default: only IAP_TEST_USER_IDS)
 //	IAP_GOOGLE_PACKAGE_NAME           Android application id; enables Google Play purchases
 //	IAP_GOOGLE_SERVICE_ACCOUNT_JSON   service account JSON key with access to the Play Developer API
 //	IAP_GOOGLE_SERVICE_ACCOUNT_FILE   or a path to that key file
-//	IAP_GOOGLE_ALLOW_TEST             "false" refuses license-tester purchases (default: accepted)
+//	IAP_GOOGLE_ALLOW_TEST             "true" grants license-tester purchases to every user (default: only IAP_TEST_USER_IDS)
+//	IAP_TEST_USER_IDS                 comma-separated Chat user ids that may receive sandbox and test purchases
+//	                                  (the App Review demo account, internal testers)
 //	IAP_GOOGLE_NOTIFICATION_TOKEN     shared token in the Pub/Sub push URL (?token=)
 func newIAPHandler(cfg config.Config, fulfiller *billing.IntegrationService, plans *billing.Service, log *zap.Logger) (*billinghttp.IAPHandler, error) {
 	products, err := billing.ParseIAPProducts(os.Getenv("IAP_PRODUCTS"))
@@ -45,9 +48,14 @@ func newIAPHandler(cfg config.Config, fulfiller *billing.IntegrationService, pla
 		Products:           products,
 		AccountTokenSecret: secret,
 		AppleBundleID:      strings.TrimSpace(os.Getenv("IAP_APPLE_BUNDLE_ID")),
-		AllowAppleSandbox:  !strings.EqualFold(strings.TrimSpace(os.Getenv("IAP_APPLE_ALLOW_SANDBOX")), "false"),
-		AllowGoogleTest:    !strings.EqualFold(strings.TrimSpace(os.Getenv("IAP_GOOGLE_ALLOW_TEST")), "false"),
+		AllowAppleSandbox:  strings.EqualFold(strings.TrimSpace(os.Getenv("IAP_APPLE_ALLOW_SANDBOX")), "true"),
+		AllowGoogleTest:    strings.EqualFold(strings.TrimSpace(os.Getenv("IAP_GOOGLE_ALLOW_TEST")), "true"),
 	}
+	testUsers, err := parseIAPTestUserIDs(os.Getenv("IAP_TEST_USER_IDS"))
+	if err != nil {
+		return nil, err
+	}
+	iapCfg.TestUserIDs = testUsers
 	if iapCfg.AppleBundleID != "" {
 		verifier, verifierErr := storeiap.NewAppleVerifier()
 		if verifierErr != nil {
@@ -80,4 +88,21 @@ func newIAPHandler(cfg config.Config, fulfiller *billing.IntegrationService, pla
 	log.Info("in-app purchases enabled", zap.Int("products", len(products)),
 		zap.Bool("apple", iapCfg.Apple != nil), zap.Bool("google", iapCfg.Google != nil))
 	return billinghttp.NewIAPHandler(service, plans, os.Getenv("IAP_GOOGLE_NOTIFICATION_TOKEN"), log), nil
+}
+
+// parseIAPTestUserIDs reads IAP_TEST_USER_IDS ("12, 34").
+func parseIAPTestUserIDs(raw string) (map[uint]bool, error) {
+	ids := map[uint]bool{}
+	for _, field := range strings.Split(raw, ",") {
+		field = strings.TrimSpace(field)
+		if field == "" {
+			continue
+		}
+		id, err := strconv.ParseUint(field, 10, 32)
+		if err != nil || id == 0 {
+			return nil, fmt.Errorf("IAP_TEST_USER_IDS: %q is not a user id", field)
+		}
+		ids[uint(id)] = true
+	}
+	return ids, nil
 }

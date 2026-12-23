@@ -77,7 +77,9 @@ pnpm open:android    # 用 Android Studio 打开
 2. 用户在商店付款后，App 把凭证交给后端：iOS 发 StoreKit 2 签名交易（`POST /api/v1/billing/iap/apple/transactions`），安卓发购买令牌（`POST /api/v1/billing/iap/google/purchases`）。
 3. 后端校验（苹果按内置的 Apple Root CA - G3 校验证书链，Google 向 Play Developer API 查询），发放后安卓由后端确认或消耗购买，iOS 由 App 结束交易。没交给后端的交易下次打开订阅页会自动补交。
 4. 自动续费由商店的服务器通知驱动，不依赖 App 在线。
-5. “恢复购买”把当前商店账号的有效购买重新交给后端；属于其他 Chat 账号的购买会被拒绝。
+5. 每次打开订阅页，App 会把当前商店账号的有效购买和续费静默交给后端一次，“恢复购买”做同样的事并给出提示。属于其他 Chat 账号的购买会被拒绝。
+6. 每笔订阅交易只发放商店实际收费的那一段时长（交易里的起止时间，按天向上取整）。7 天免费试用就发 7 天，正式扣费后再发一个周期。
+7. 在 App 外买的订阅（App Store 优惠码、在商店里直接购买）不带账号标识，后端收到商店通知时找不到用户。用户在 App 里登录后打开订阅页，会由当前登录的账号认领。同一笔交易第一次认领后就固定下来。
 
 ### 需要在商店后台做的事
 
@@ -94,25 +96,28 @@ Play Console：
 
 ### 服务器环境变量
 
+苹果审核员用沙盒账号购买，审核期间要把演示账号的 Chat 用户 id 写进 `IAP_TEST_USER_IDS`，否则审核员买了也拿不到套餐。
+
 四个 Compose 模板都已透传（staging 加 `STEADY_STAGING_` 前缀）。不设置 `IAP_PRODUCTS` 时整个功能关闭，商店版订阅页会提示“当前服务器还没有开通应用内购买”。
 
 | 变量 | 说明 |
 |---|---|
-| `IAP_PRODUCTS` | 商品和套餐的对应关系，JSON 数组。订阅：`{"productId":"chat.pro.month","kind":"subscription","priceId":5}`（`priceId` 是 Chat 套餐价格 id，每笔交易发放 `cycles` 个周期，默认 1）；充值：`{"productId":"chat.credit.10","kind":"topup","creditNanousd":10000000000}`（1 美元 = 10^9） |
+| `IAP_PRODUCTS` | 商品和套餐的对应关系，JSON 数组。订阅：`{"productId":"chat.pro.month","kind":"subscription","priceId":5}`（`priceId` 是 Chat 套餐价格 id，发放时长按商店交易的实际周期计算）；充值：`{"productId":"chat.credit.10","kind":"topup","creditNanousd":10000000000}`（1 美元 = 10^9） |
 | `IAP_ACCOUNT_TOKEN_SECRET` | 64 位十六进制随机串（`openssl rand -hex 32`），用来签发购买标识。上线后不要更换，否则旧订阅的续费找不到用户 |
 | `IAP_APPLE_BUNDLE_ID` | `com.steadyllm.chat`，设置后开启苹果购买 |
-| `IAP_APPLE_ALLOW_SANDBOX` | 默认接受沙盒交易（TestFlight、苹果审核要用），设为 `false` 拒绝 |
+| `IAP_TEST_USER_IDS` | 可以用沙盒和测试购买拿到权益的 Chat 用户 id，逗号分隔。把给苹果审核的演示账号和内部测试账号填在这里 |
+| `IAP_APPLE_ALLOW_SANDBOX` | 设为 `true` 时所有用户的沙盒交易都发放，只用于测试服务器。生产环境不要开：沙盒和 TestFlight 购买不收钱，而且几分钟就续一次 |
 | `IAP_GOOGLE_PACKAGE_NAME` | `com.steadyllm.chat`，设置后开启 Google Play 购买 |
 | `IAP_GOOGLE_SERVICE_ACCOUNT_JSON` | 服务账号 JSON 密钥内容（或用 `IAP_GOOGLE_SERVICE_ACCOUNT_FILE` 指向文件） |
-| `IAP_GOOGLE_ALLOW_TEST` | 默认接受许可测试员的测试购买，设为 `false` 拒绝 |
+| `IAP_GOOGLE_ALLOW_TEST` | 设为 `true` 时所有用户的 Google 测试购买都发放，同样只用于测试服务器 |
 | `IAP_GOOGLE_NOTIFICATION_TOKEN` | Pub/Sub 推送地址里的 `token`，随机串 |
 
 商店内的商品价格在 App Store Connect 和 Play Console 里设置，和 Chat 套餐价格相互独立；苹果和 Google 会抽成 15% 到 30%。
 
 ## 已知限制
 
-- App 内购买的退款和撤销目前只确认通知、不自动收回已发放的周期，需要管理员在后台处理。
-- 商店版里在不同套餐之间升级或降级，iOS 由同一订阅群组自动处理；安卓目前按新购处理，旧订阅需要用户在 Google Play 里取消。
+- 退款不收回：苹果和 Google 的退款、撤销通知只记录，不会自动收回已发放的套餐周期或充值余额，需要管理员在后台处理。充值先到账再退款时，余额会留在账号里。
+- 升级会叠加：iOS 在同一订阅群组里升级时，苹果会退还旧套餐剩下的钱，但 Chat 之前发放的那段不会收回，新套餐的时长接着加上。安卓换套餐目前按新购处理（没有传旧的购买凭证），用户需要自己在 Google Play 取消旧订阅，否则会同时扣两份。
 
 - 推送通知尚未接入，后台生成完成不会提醒。
 - 网页里通过下载链接保存文件（导出对话、下载附件）在 WebView 里可能不生效，需要后续接入原生保存或分享。

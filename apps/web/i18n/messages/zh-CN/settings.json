@@ -745,7 +745,13 @@
       "nothingToRestore": "没有需要恢复的购买",
       "failed": "购买没有完成",
       "accountMismatch": "这笔购买属于另一个账号",
-      "loadFailed": "无法读取商品"
+      "loadFailed": "无法读取商品",
+      "renewsMonthly": "每月自动续费",
+      "renewsYearly": "每年自动续费",
+      "renewsEvery": "按周期自动续费",
+      "renewalNotice": "订阅确认购买后由 {store} 账户扣款。除非在当前周期结束前至少 24 小时关闭自动续费，否则会按相同价格自动续订。可在 {store} 的账户设置中管理或取消订阅。",
+      "terms": "使用条款",
+      "privacy": "隐私政策"
     }
   },
   "modelsPage": {

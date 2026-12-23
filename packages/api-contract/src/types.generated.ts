@@ -1910,7 +1910,6 @@ export interface GroupUsersResponseDoc {
 export interface IAPCatalogProductResponse {
   billingInterval?: string;
   creditNanousd?: number;
-  cycles?: number;
   kind: string;
   planId?: number;
   planName?: string;

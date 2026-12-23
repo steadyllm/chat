@@ -128,7 +128,7 @@ export async function purchaseStoreProduct(product: StoreProduct, accountToken: 
  * interrupted purchase, plus (when `restore` is set) every current purchase of
  * this store account, for "restore purchases".
  */
-export async function listStorePurchases({ restore, accountToken }: { restore: boolean; accountToken: string }): Promise<StorePurchaseProof[]> {
+export async function listStorePurchases({ restore }: { restore: boolean }): Promise<StorePurchaseProof[]> {
   const store = currentAppStore();
   if (!store) return [];
   const { NativePurchases } = await plugin();
@@ -136,9 +136,9 @@ export async function listStorePurchases({ restore, accountToken }: { restore: b
   const { transactions: unfinished } = await NativePurchases.getUnfinishedTransactions();
   transactions.push(...unfinished);
   if (restore) {
-    const { purchases } = await NativePurchases.getPurchases(
-      store === "apple" ? { onlyCurrentEntitlements: true } : { appAccountToken: accountToken },
-    );
+    // Not filtered by account token: purchases made outside the app carry none,
+    // and the server decides which account each purchase belongs to.
+    const { purchases } = await NativePurchases.getPurchases(store === "apple" ? { onlyCurrentEntitlements: true } : {});
     transactions.push(...purchases);
   }
   const seen = new Set<string>();

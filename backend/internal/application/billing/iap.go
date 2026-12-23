@@ -39,11 +39,12 @@ const (
 // IAPProduct maps one store product id to what Chat grants for it.
 type IAPProduct struct {
 	ProductID string
-	// Kind is "subscription" (an auto-renewable subscription, one period per
-	// store transaction) or "topup" (a consumable that adds balance).
+	// Kind is "subscription" (an auto-renewable subscription; each paid store
+	// period grants the plan for that period's own length, so a free trial or a
+	// short sandbox period grants only its days) or "topup" (a consumable that
+	// adds balance).
 	Kind          string
 	PriceID       uint
-	Cycles        int
 	CreditNanousd int64
 }
 
@@ -52,7 +53,6 @@ type iapProductConfig struct {
 	ProductID     string
 	Kind          string `json:"kind"`
 	PriceID       uint   `json:"priceId"`
-	Cycles        int    `json:"cycles"`
 	CreditNanousd int64  `json:"creditNanousd"`
 }
 
@@ -79,14 +79,11 @@ func ParseIAPProducts(raw string) ([]IAPProduct, error) {
 		seen[product.ProductID] = true
 		switch product.Kind {
 		case domain.ExternalOrderSubscription:
-			if product.Cycles == 0 {
-				product.Cycles = 1
-			}
-			if product.PriceID == 0 || product.Cycles < 1 || product.Cycles > 120 || product.CreditNanousd != 0 {
-				return nil, fmt.Errorf("IAP_PRODUCTS[%d]: a subscription needs priceId and 1-120 cycles", i)
+			if product.PriceID == 0 || product.CreditNanousd != 0 {
+				return nil, fmt.Errorf("IAP_PRODUCTS[%d]: a subscription needs priceId only", i)
 			}
 		case domain.ExternalOrderTopup:
-			if product.CreditNanousd <= 0 || product.CreditNanousd > domain.MaxExternalCreditNanousd || product.PriceID != 0 || product.Cycles != 0 {
+			if product.CreditNanousd <= 0 || product.CreditNanousd > domain.MaxExternalCreditNanousd || product.PriceID != 0 {
 				return nil, fmt.Errorf("IAP_PRODUCTS[%d]: a topup needs a positive creditNanousd only", i)
 			}
 		default:
@@ -121,12 +118,18 @@ type IAPConfig struct {
 	AccountTokenSecret []byte
 	AppleBundleID      string
 	Apple              appleTransactionVerifier
-	// AllowAppleSandbox accepts sandbox transactions (TestFlight, App Review).
+	// AllowAppleSandbox grants sandbox transactions (TestFlight, App Review) to
+	// every user. Off in production: sandbox purchases are free and renew every
+	// few minutes. TestUserIDs grants them to listed accounts only.
 	AllowAppleSandbox bool
 	Google            googlePurchaseClient
-	// AllowGoogleTest accepts license-tester purchases (internal testing, review).
+	// AllowGoogleTest grants license-tester purchases to every user; off in
+	// production for the same reason. TestUserIDs works here too.
 	AllowGoogleTest bool
-	Now             func() time.Time
+	// TestUserIDs may receive sandbox and test purchases even when the two
+	// flags above are off: the App Review demo account, internal testers.
+	TestUserIDs map[uint]bool
+	Now         func() time.Time
 }
 
 // IAPService verifies store purchases and grants them.
@@ -248,11 +251,35 @@ const (
 	IAPStatusSkipped = "skipped"
 )
 
-func (s *IAPService) grant(ctx context.Context, store string, orderNo string, userID uint, product IAPProduct, quantity int) (*IAPResult, error) {
+// allowsTestPurchase reports whether a sandbox or test purchase may be granted to userID.
+func (s *IAPService) allowsTestPurchase(allowEveryone bool, userID uint) bool {
+	return allowEveryone || s.cfg.TestUserIDs[userID]
+}
+
+// periodDays is the number of plan days a paid store period grants: from the
+// later of its start and now until it ends, rounded up. Counting from now keeps
+// a period reported late from reaching past what the store charged for.
+func (s *IAPService) periodDays(start time.Time, end time.Time) int {
+	if now := s.cfg.Now(); start.Before(now) {
+		start = now
+	}
+	days := int((end.Sub(start) + 24*time.Hour - 1) / (24 * time.Hour))
+	if days < 1 {
+		days = 1
+	}
+	if days > domain.MaxExternalSubscriptionDays {
+		days = domain.MaxExternalSubscriptionDays
+	}
+	return days
+}
+
+// grant records one store transaction as an external order. periodDays is the
+// subscription length to grant (ignored for top-ups); quantity multiplies a top-up.
+func (s *IAPService) grant(ctx context.Context, store string, orderNo string, userID uint, product IAPProduct, periodDays int, quantity int) (*IAPResult, error) {
 	input := domain.ExternalOrderInput{ExternalOrderNo: orderNo, Kind: product.Kind, UserID: userID}
 	if product.Kind == domain.ExternalOrderSubscription {
 		input.PriceID = product.PriceID
-		input.Cycles = product.Cycles
+		input.DurationDays = periodDays
 	} else {
 		if quantity < 1 {
 			quantity = 1
@@ -290,7 +317,7 @@ func (s *IAPService) applyApple(ctx context.Context, transaction *storepurchase.
 	if transaction.BundleID != s.cfg.AppleBundleID {
 		return nil, ErrIAPInvalidPurchase
 	}
-	if transaction.Environment != "Production" && !(transaction.Environment == "Sandbox" && s.cfg.AllowAppleSandbox) {
+	if transaction.Environment != "Production" && transaction.Environment != "Sandbox" {
 		return nil, ErrIAPInvalidPurchase
 	}
 	product, ok := s.products[transaction.ProductID]
@@ -304,12 +331,12 @@ func (s *IAPService) applyApple(ctx context.Context, transaction *storepurchase.
 	if transaction.Type != wantType {
 		return nil, ErrIAPInvalidPurchase
 	}
-	userID := s.UserFromAccountToken(transaction.AppAccountToken)
-	if userID == 0 {
-		return nil, ErrIAPAccountMismatch
+	userID, err := s.purchaseUser(transaction.AppAccountToken, expectedUserID)
+	if err != nil {
+		return nil, err
 	}
-	if expectedUserID != 0 && userID != expectedUserID {
-		return nil, ErrIAPAccountMismatch
+	if transaction.Environment == "Sandbox" && !s.allowsTestPurchase(s.cfg.AllowAppleSandbox, userID) {
+		return nil, ErrIAPInvalidPurchase
 	}
 	orderNo := "apple:" + transaction.TransactionID
 	if transaction.Environment == "Sandbox" {
@@ -319,13 +346,16 @@ func (s *IAPService) applyApple(ctx context.Context, transaction *storepurchase.
 	if transaction.RevocationDate > 0 || transaction.InAppOwnershipType == "FAMILY_SHARED" {
 		return skipped, nil
 	}
-	if product.Kind == domain.ExternalOrderSubscription && transaction.ExpiresDate > 0 &&
-		time.UnixMilli(transaction.ExpiresDate).Before(s.cfg.Now()) {
-		// A period that already ended was either granted when it started or went
-		// unused; granting it now would start a fresh period nobody paid for.
-		return skipped, nil
+	days := 0
+	if product.Kind == domain.ExternalOrderSubscription {
+		if transaction.ExpiresDate <= 0 || !time.UnixMilli(transaction.ExpiresDate).After(s.cfg.Now()) {
+			// A period that already ended was either granted when it started or went
+			// unused; granting it now would start a fresh period nobody paid for.
+			return skipped, nil
+		}
+		days = s.periodDays(time.UnixMilli(transaction.PurchaseDate), time.UnixMilli(transaction.ExpiresDate))
 	}
-	return s.grant(ctx, IAPStoreApple, orderNo, userID, product, transaction.Quantity)
+	return s.grant(ctx, IAPStoreApple, orderNo, userID, product, days, transaction.Quantity)
 }
 
 // App Store Server Notification types that report a paid period or purchase.
@@ -381,8 +411,20 @@ func (s *IAPService) ApplyGooglePurchase(ctx context.Context, productID string, 
 	return s.applyGoogleProduct(ctx, product, purchaseToken, expectedUserID)
 }
 
-func (s *IAPService) checkGoogleUser(accountID string, expectedUserID uint) (uint, error) {
-	userID := s.UserFromAccountToken(accountID)
+// purchaseUser finds the Chat user a purchase belongs to. Purchases made in the
+// app carry the account token. Purchases made outside it (App Store offer codes,
+// purchases started in the store) carry none: the signed-in user who reports
+// them from a device holding the store account claims them, and the first claim
+// of a transaction is final (its external order records the user). Server
+// notifications cannot claim a purchase without a token.
+func (s *IAPService) purchaseUser(accountToken string, expectedUserID uint) (uint, error) {
+	if strings.TrimSpace(accountToken) == "" {
+		if expectedUserID == 0 {
+			return 0, ErrIAPAccountMismatch
+		}
+		return expectedUserID, nil
+	}
+	userID := s.UserFromAccountToken(accountToken)
 	if userID == 0 || (expectedUserID != 0 && userID != expectedUserID) {
 		return 0, ErrIAPAccountMismatch
 	}
@@ -396,9 +438,6 @@ func (s *IAPService) applyGoogleSubscription(ctx context.Context, product IAPPro
 			return nil, ErrIAPInvalidPurchase
 		}
 		return nil, err
-	}
-	if subscription.TestPurchase != nil && !s.cfg.AllowGoogleTest {
-		return nil, ErrIAPInvalidPurchase
 	}
 	var expiry time.Time
 	found := false
@@ -414,9 +453,12 @@ func (s *IAPService) applyGoogleSubscription(ctx context.Context, product IAPPro
 	if !found {
 		return nil, ErrIAPInvalidPurchase
 	}
-	userID, err := s.checkGoogleUser(subscription.ExternalAccountIdentifiers.ObfuscatedExternalAccountID, expectedUserID)
+	userID, err := s.purchaseUser(subscription.ExternalAccountIdentifiers.ObfuscatedExternalAccountID, expectedUserID)
 	if err != nil {
 		return nil, err
+	}
+	if subscription.TestPurchase != nil && !s.allowsTestPurchase(s.cfg.AllowGoogleTest, userID) {
+		return nil, ErrIAPInvalidPurchase
 	}
 	orderNo := "google:" + subscription.LatestOrderID
 	if subscription.LatestOrderID == "" {
@@ -432,7 +474,9 @@ func (s *IAPService) applyGoogleSubscription(ctx context.Context, product IAPPro
 	if expiry.IsZero() || expiry.Before(s.cfg.Now()) {
 		return skipped, nil
 	}
-	result, err := s.grant(ctx, IAPStoreGoogle, orderNo, userID, product, 1)
+	// The period's start is not reported per order; counting from now grants
+	// what is left of the paid period, which is all of it for a fresh charge.
+	result, err := s.grant(ctx, IAPStoreGoogle, orderNo, userID, product, s.periodDays(s.cfg.Now(), expiry), 1)
 	if err != nil {
 		return nil, err
 	}
@@ -454,12 +498,12 @@ func (s *IAPService) applyGoogleProduct(ctx context.Context, product IAPProduct,
 		}
 		return nil, err
 	}
-	if purchase.PurchaseType != nil && *purchase.PurchaseType == 0 && !s.cfg.AllowGoogleTest {
-		return nil, ErrIAPInvalidPurchase
-	}
-	userID, err := s.checkGoogleUser(purchase.ObfuscatedExternalAccountID, expectedUserID)
+	userID, err := s.purchaseUser(purchase.ObfuscatedExternalAccountID, expectedUserID)
 	if err != nil {
 		return nil, err
+	}
+	if purchase.PurchaseType != nil && *purchase.PurchaseType == 0 && !s.allowsTestPurchase(s.cfg.AllowGoogleTest, userID) {
+		return nil, ErrIAPInvalidPurchase
 	}
 	orderNo := "google:" + purchase.OrderID
 	if purchase.OrderID == "" {
@@ -469,7 +513,7 @@ func (s *IAPService) applyGoogleProduct(ctx context.Context, product IAPProduct,
 	if purchase.PurchaseState != 0 {
 		return &IAPResult{Store: IAPStoreGoogle, ProductID: product.ProductID, ExternalOrderNo: orderNo, Status: IAPStatusSkipped}, nil
 	}
-	result, err := s.grant(ctx, IAPStoreGoogle, orderNo, userID, product, purchase.Quantity)
+	result, err := s.grant(ctx, IAPStoreGoogle, orderNo, userID, product, 0, purchase.Quantity)
 	if err != nil {
 		return nil, err
 	}

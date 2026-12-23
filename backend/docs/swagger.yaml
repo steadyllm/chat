@@ -4286,8 +4286,6 @@ definitions:
         type: string
       creditNanousd:
         type: integer
-      cycles:
-        type: integer
       kind:
         type: string
       planId:

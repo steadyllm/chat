@@ -75,7 +75,6 @@ type IAPCatalogProductResponse struct {
 	PlanName        string `json:"planName,omitempty"`
 	PriceID         uint   `json:"priceId,omitempty"`
 	BillingInterval string `json:"billingInterval,omitempty"`
-	Cycles          int    `json:"cycles,omitempty"`
 	CreditNanousd   int64  `json:"creditNanousd,omitempty"`
 }
 
@@ -152,7 +151,6 @@ func (h *IAPHandler) Catalog(c *gin.Context) {
 			ProductID:     product.ProductID,
 			Kind:          product.Kind,
 			PriceID:       product.PriceID,
-			Cycles:        product.Cycles,
 			CreditNanousd: product.CreditNanousd,
 		}
 		if product.PriceID != 0 {

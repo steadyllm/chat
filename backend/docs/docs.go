@@ -24553,9 +24553,6 @@ const docTemplate = `{
                 "creditNanousd": {
                     "type": "integer"
                 },
-                "cycles": {
-                    "type": "integer"
-                },
                 "kind": {
                     "type": "string"
                 },

@@ -86,7 +86,7 @@ func newTestIAP(t *testing.T) (*IAPService, *fakeAppleVerifier, *fakeGoogle, *fa
 	t.Helper()
 	products, err := ParseIAPProducts(`[
 		{"productId":"pro.month","kind":"subscription","priceId":5},
-		{"productId":"pro.year","kind":"subscription","priceId":6,"cycles":1},
+		{"productId":"pro.year","kind":"subscription","priceId":6},
 		{"productId":"credit.10","kind":"topup","creditNanousd":10000000000}
 	]`)
 	if err != nil {
@@ -132,7 +132,6 @@ func TestParseIAPProductsValidates(t *testing.T) {
 		"no price":         `[{"productId":"a","kind":"subscription"}]`,
 		"topup with price": `[{"productId":"a","kind":"topup","creditNanousd":1,"priceId":2}]`,
 		"unknown kind":     `[{"productId":"a","kind":"gift","creditNanousd":1}]`,
-		"too many cycles":  `[{"productId":"a","kind":"subscription","priceId":1,"cycles":121}]`,
 		"not json":         `{`,
 		"negative top-up":  `[{"productId":"a","kind":"topup","creditNanousd":-5}]`,
 		"empty product id": `[{"productId":" ","kind":"topup","creditNanousd":5}]`,
@@ -142,8 +141,8 @@ func TestParseIAPProductsValidates(t *testing.T) {
 		}
 	}
 	products, err := ParseIAPProducts(`[{"productId":"a","kind":"subscription","priceId":1}]`)
-	if err != nil || products[0].Cycles != 1 {
-		t.Fatalf("default cycles: %+v %v", products, err)
+	if err != nil || products[0].PriceID != 1 {
+		t.Fatalf("subscription: %+v %v", products, err)
 	}
 }
 
@@ -181,7 +180,7 @@ func TestApplyAppleTransactionGrantsOnceAndChecksAccount(t *testing.T) {
 		t.Fatalf("grant: %+v %v", result, err)
 	}
 	order := fulfiller.orders["apple:2000000001"]
-	if order.UserID != 7 || order.Kind != domain.ExternalOrderSubscription || order.PriceID != 5 || order.Cycles != 1 {
+	if order.UserID != 7 || order.Kind != domain.ExternalOrderSubscription || order.PriceID != 5 || order.DurationDays != 30 || order.Cycles != 0 {
 		t.Fatalf("order %+v", order)
 	}
 	// Reporting it again (restore, notification) is the same idempotent order.
@@ -206,14 +205,14 @@ func TestApplyAppleTransactionRefusesOrSkips(t *testing.T) {
 		wantErr  error
 		skipped  bool
 	}{
-		"other bundle":        {override: func(tx *storeiap.AppleTransaction) { tx.BundleID = "com.other" }, wantErr: ErrIAPInvalidPurchase},
-		"unknown product":     {override: func(tx *storeiap.AppleTransaction) { tx.ProductID = "nope" }, wantErr: ErrIAPUnknownProduct},
-		"wrong type":          {override: func(tx *storeiap.AppleTransaction) { tx.Type = storeiap.AppleTypeConsumable }, wantErr: ErrIAPInvalidPurchase},
-		"no account token":    {override: func(tx *storeiap.AppleTransaction) { tx.AppAccountToken = "" }, wantErr: ErrIAPAccountMismatch},
-		"unknown env":         {override: func(tx *storeiap.AppleTransaction) { tx.Environment = "Xcode" }, wantErr: ErrIAPInvalidPurchase},
-		"revoked":             {override: func(tx *storeiap.AppleTransaction) { tx.RevocationDate = testIAPNow.UnixMilli() }, skipped: true},
-		"family shared":       {override: func(tx *storeiap.AppleTransaction) { tx.InAppOwnershipType = "FAMILY_SHARED" }, skipped: true},
-		"period already over": {override: func(tx *storeiap.AppleTransaction) { tx.ExpiresDate = testIAPNow.Add(-time.Hour).UnixMilli() }, skipped: true},
+		"other bundle":         {override: func(tx *storeiap.AppleTransaction) { tx.BundleID = "com.other" }, wantErr: ErrIAPInvalidPurchase},
+		"unknown product":      {override: func(tx *storeiap.AppleTransaction) { tx.ProductID = "nope" }, wantErr: ErrIAPUnknownProduct},
+		"wrong type":           {override: func(tx *storeiap.AppleTransaction) { tx.Type = storeiap.AppleTypeConsumable }, wantErr: ErrIAPInvalidPurchase},
+		"forged account token": {override: func(tx *storeiap.AppleTransaction) { tx.AppAccountToken = "00000000-0000-8000-8000-000000000000" }, wantErr: ErrIAPAccountMismatch},
+		"unknown env":          {override: func(tx *storeiap.AppleTransaction) { tx.Environment = "Xcode" }, wantErr: ErrIAPInvalidPurchase},
+		"revoked":              {override: func(tx *storeiap.AppleTransaction) { tx.RevocationDate = testIAPNow.UnixMilli() }, skipped: true},
+		"family shared":        {override: func(tx *storeiap.AppleTransaction) { tx.InAppOwnershipType = "FAMILY_SHARED" }, skipped: true},
+		"period already over":  {override: func(tx *storeiap.AppleTransaction) { tx.ExpiresDate = testIAPNow.Add(-time.Hour).UnixMilli() }, skipped: true},
 	}
 	for name, tc := range cases {
 		service, apple, _, fulfiller := newTestIAP(t)
@@ -384,5 +383,84 @@ func TestApplyGoogleNotification(t *testing.T) {
 	other.PackageName = "com.other"
 	if _, err := service.ApplyGoogleNotification(context.Background(), other); !errors.Is(err, ErrIAPInvalidPurchase) {
 		t.Fatalf("other package: %v", err)
+	}
+}
+
+func TestApplyAppleGrantsOnlyThePaidPeriod(t *testing.T) {
+	service, apple, _, fulfiller := newTestIAP(t)
+	// A 7-day free trial grants 7 days; the first paid month then adds a month.
+	apple.transactions["trial"] = service.testAppleTransaction(7, func(tx *storeiap.AppleTransaction) {
+		tx.TransactionID = "trial"
+		tx.PurchaseDate = testIAPNow.UnixMilli()
+		tx.ExpiresDate = testIAPNow.Add(7 * 24 * time.Hour).UnixMilli()
+	})
+	// A sandbox renewal lasts minutes and grants a single day.
+	apple.transactions["short"] = service.testAppleTransaction(7, func(tx *storeiap.AppleTransaction) {
+		tx.TransactionID, tx.Environment = "short", "Sandbox"
+		tx.PurchaseDate = testIAPNow.UnixMilli()
+		tx.ExpiresDate = testIAPNow.Add(5 * time.Minute).UnixMilli()
+	})
+	// Reported late: only what is left of the period counts.
+	apple.transactions["late"] = service.testAppleTransaction(7, func(tx *storeiap.AppleTransaction) {
+		tx.TransactionID = "late"
+		tx.PurchaseDate = testIAPNow.Add(-20 * 24 * time.Hour).UnixMilli()
+		tx.ExpiresDate = testIAPNow.Add(10 * 24 * time.Hour).UnixMilli()
+	})
+	for token, want := range map[string]int{"trial": 7, "short": 1, "late": 10} {
+		result, err := service.ApplyAppleTransaction(context.Background(), token, 7)
+		if err != nil {
+			t.Fatalf("%s: %v", token, err)
+		}
+		if got := fulfiller.orders[result.ExternalOrderNo].DurationDays; got != want {
+			t.Fatalf("%s: granted %d days, want %d", token, got, want)
+		}
+	}
+}
+
+func TestSandboxPurchasesOnlyForTestUsers(t *testing.T) {
+	service, apple, google, fulfiller := newTestIAP(t)
+	service.cfg.AllowAppleSandbox, service.cfg.AllowGoogleTest = false, false
+	service.cfg.TestUserIDs = map[uint]bool{9: true}
+	apple.transactions["user7"] = service.testAppleTransaction(7, func(tx *storeiap.AppleTransaction) { tx.Environment, tx.TransactionID = "Sandbox", "s7" })
+	apple.transactions["user9"] = service.testAppleTransaction(9, func(tx *storeiap.AppleTransaction) { tx.Environment, tx.TransactionID = "Sandbox", "s9" })
+	if _, err := service.ApplyAppleTransaction(context.Background(), "user7", 7); !errors.Is(err, ErrIAPInvalidPurchase) {
+		t.Fatalf("sandbox for a regular user: %v", err)
+	}
+	if _, err := service.ApplyAppleTransaction(context.Background(), "user9", 9); err != nil {
+		t.Fatalf("sandbox for a test user: %v", err)
+	}
+	test := testGoogleSubscription(service, 7, storeiap.GoogleSubscriptionActive, testIAPNow.Add(time.Hour))
+	test.TestPurchase = &struct{}{}
+	google.subscriptions["test"] = test
+	if _, err := service.ApplyGooglePurchase(context.Background(), "pro.month", "test", 7); !errors.Is(err, ErrIAPInvalidPurchase) {
+		t.Fatalf("license-test purchase for a regular user: %v", err)
+	}
+	if len(fulfiller.orders) != 1 {
+		t.Fatalf("orders %v", fulfiller.orders)
+	}
+}
+
+func TestPurchasesWithoutAccountTokenAreClaimedFromTheDevice(t *testing.T) {
+	service, apple, google, fulfiller := newTestIAP(t)
+	apple.transactions["code"] = service.testAppleTransaction(0, func(tx *storeiap.AppleTransaction) { tx.AppAccountToken, tx.TransactionID = "", "offer" })
+	notification := &storeiap.AppleNotification{NotificationType: "SUBSCRIBED"}
+	notification.Data.BundleID, notification.Data.SignedTransactionInfo = "com.example.app", "code"
+	apple.notifications["code"] = notification
+	if _, _, err := service.ApplyAppleNotification(context.Background(), "code"); !errors.Is(err, ErrIAPAccountMismatch) {
+		t.Fatalf("a notification cannot pick the user: %v", err)
+	}
+	if result, err := service.ApplyAppleTransaction(context.Background(), "code", 7); err != nil || fulfiller.orders[result.ExternalOrderNo].UserID != 7 {
+		t.Fatalf("device claim: %+v %v", result, err)
+	}
+	// The first claim is final.
+	if _, err := service.ApplyAppleTransaction(context.Background(), "code", 8); !errors.Is(err, ErrIntegrationConflict) {
+		t.Fatalf("second claim: %v", err)
+	}
+	promo := testGoogleSubscription(service, 7, storeiap.GoogleSubscriptionActive, testIAPNow.Add(24*time.Hour))
+	promo.ExternalAccountIdentifiers.ObfuscatedExternalAccountID = ""
+	promo.LatestOrderID = "GPA.promo"
+	google.subscriptions["promo"] = promo
+	if result, err := service.ApplyGooglePurchase(context.Background(), "pro.month", "promo", 8); err != nil || fulfiller.orders[result.ExternalOrderNo].UserID != 8 {
+		t.Fatalf("google claim: %+v %v", result, err)
 	}
 }

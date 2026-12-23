@@ -23,6 +23,9 @@ import {
 /** A product the server sells and the store prices, ready to show. */
 export type StoreOffer = StoreProduct & { catalog: IAPCatalogProductDTO };
 
+/** The server takes at most this many purchases per request. */
+const SUBMIT_BATCH_SIZE = 20;
+
 /** Results the backend recorded for good: the store transaction can be finished. */
 function isSettled(result: IAPResultDTO): boolean {
   return result.status === "fulfilled" || result.status === "skipped";
@@ -62,15 +65,19 @@ export function useSettingsStorePurchases({
 
   /** Hands store proofs to the server and finishes the ones it recorded. */
   const submit = React.useCallback(async (proofs: StorePurchaseProof[]): Promise<IAPResultDTO[]> => {
-    if (proofs.length === 0) return [];
-    const response = proofs[0]?.store === "apple"
-      ? await submitAppleTransactions(accessToken, proofs.flatMap((proof) => proof.store === "apple" ? [proof.signedTransaction] : []))
-      : await submitGooglePurchases(accessToken, proofs.flatMap((proof) => proof.store === "google" ? [{ productId: proof.productId, purchaseToken: proof.purchaseToken }] : []));
-    await Promise.all(response.results.map(async (result, index) => {
-      const proof = proofs[index];
-      if (proof && isSettled(result)) await finishStorePurchase(proof).catch(() => undefined);
-    }));
-    return response.results;
+    const results: IAPResultDTO[] = [];
+    for (let start = 0; start < proofs.length; start += SUBMIT_BATCH_SIZE) {
+      const batch = proofs.slice(start, start + SUBMIT_BATCH_SIZE);
+      const response = batch[0]?.store === "apple"
+        ? await submitAppleTransactions(accessToken, batch.flatMap((proof) => proof.store === "apple" ? [proof.signedTransaction] : []))
+        : await submitGooglePurchases(accessToken, batch.flatMap((proof) => proof.store === "google" ? [{ productId: proof.productId, purchaseToken: proof.purchaseToken }] : []));
+      await Promise.all(response.results.map(async (result, index) => {
+        const proof = batch[index];
+        if (proof && isSettled(result)) await finishStorePurchase(proof).catch(() => undefined);
+      }));
+      results.push(...response.results);
+    }
+    return results;
   }, [accessToken]);
 
   React.useEffect(() => {
@@ -96,11 +103,18 @@ export function useSettingsStorePurchases({
           return entry ? [{ ...product, catalog: entry }] : [];
         }));
         setAvailable(true);
-        // Recover purchases an interrupted session paid for but never handed over.
-        const pending = await listStorePurchases({ restore: false, accountToken: catalog.accountToken });
-        if (!cancelled && pending.length > 0) {
-          const results = await submit(pending);
-          if (results.some((result) => result.status === "fulfilled")) await reloadOverview();
+        // Hand over what the server may not have seen: purchases an interrupted
+        // session paid for, renewals delivered to the device, and purchases made
+        // outside the app (offer codes), which only a signed-in device can claim.
+        // Every report is idempotent on the server, so repeating them is harmless.
+        try {
+          const pending = await listStorePurchases({ restore: true });
+          if (!cancelled && pending.length > 0) {
+            const results = await submit(pending);
+            if (results.some((result) => result.status === "fulfilled")) await reloadOverview();
+          }
+        } catch {
+          // Background sync only: the next visit or "restore purchases" retries.
         }
       } catch (error) {
         if (!cancelled) {
@@ -117,7 +131,11 @@ export function useSettingsStorePurchases({
   }, [accessToken, reloadOverview, resolveErrorMessage, store, submit, t]);
 
   const purchase = React.useCallback(async (offer: StoreOffer): Promise<boolean> => {
-    if (!accountToken || purchasingID) return false;
+    if (purchasingID) return false;
+    if (!accountToken) {
+      toast.error(t("failed"), { description: t("loadFailed") });
+      return false;
+    }
     setPurchasingID(offer.productId);
     try {
       const proof = await purchaseStoreProduct(offer, accountToken);
@@ -145,10 +163,14 @@ export function useSettingsStorePurchases({
   }, [accountToken, purchasingID, reloadOverview, resolveErrorMessage, submit, t]);
 
   const restore = React.useCallback(async () => {
-    if (!accountToken || restoring) return;
+    if (restoring) return;
+    if (!accountToken) {
+      toast.error(t("failed"), { description: t("loadFailed") });
+      return;
+    }
     setRestoring(true);
     try {
-      const proofs = await listStorePurchases({ restore: true, accountToken });
+      const proofs = await listStorePurchases({ restore: true });
       const results = await submit(proofs);
       const restored = results.filter((result) => result.status === "fulfilled").length;
       await reloadOverview();
