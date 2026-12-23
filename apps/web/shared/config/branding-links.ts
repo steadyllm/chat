@@ -43,3 +43,12 @@ export function pickPortalLink(handoffURL: string | null | undefined, fallbackUR
     return fallbackURL;
   }
 }
+
+/**
+ * Where gift cards are redeemed. While the user center takes payments (a subscription link
+ * is set) it also owns redemption, so this returns its link; null keeps Chat's own dialog.
+ */
+export function resolveRedeemLink(subscriptionLink: string | null, userCenterValue: string | undefined, fallback: string | undefined): string | null {
+  if (!subscriptionLink) return null;
+  return resolveUserMenuLink(userCenterValue, fallback);
+}

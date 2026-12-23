@@ -21,7 +21,7 @@ import { useAppLocale } from "@/i18n/app-i18n-provider";
 import type { BillingMode, BillingPlanDTO, BillingPlanPriceDTO } from "@/shared/api/billing-types";
 import { useAuthSession } from "@/shared/auth/auth-session-context";
 import { DEFAULT_BRANDING } from "@/shared/config/branding";
-import { resolveSubscriptionLink } from "@/shared/config/branding-links";
+import { resolveRedeemLink, resolveSubscriptionLink } from "@/shared/config/branding-links";
 import { useBranding } from "@/shared/config/branding-provider";
 import { SettingsPage, SettingsSectionHeader } from "@/shared/components/settings-layout";
 import { type BillingDisplayOptions, normalizeBillingDisplayCurrency } from "@/entities/billing";
@@ -88,7 +88,10 @@ export function SettingsSubscription() {
   // Chat's own checkout dialogs below stay for servers that turn the link off.
   const branding = useBranding();
   const subscriptionURL = resolveSubscriptionLink(branding.subscriptionURL, DEFAULT_BRANDING.subscriptionURL);
-  const subscriptionRedirect = useSettingsSubscriptionRedirect({ accessToken, subscriptionURL, onOverviewChange: setBillingOverview });
+  // Gift cards are redeemed in the user center as well, so Chat's own code dialog only stays
+  // for servers without a subscription link.
+  const userCenterURL = resolveRedeemLink(subscriptionURL, branding.userCenterURL, DEFAULT_BRANDING.userCenterURL);
+  const subscriptionRedirect = useSettingsSubscriptionRedirect({ accessToken, subscriptionURL, userCenterURL, onOverviewChange: setBillingOverview });
   const {
     checkoutPriceID,
     topUpLoading,
@@ -310,6 +313,7 @@ export function SettingsSubscription() {
           awaitingPayment: subscriptionRedirect.awaitingPayment,
           refreshing: subscriptionRedirect.refreshing,
           onOpen: subscriptionRedirect.open,
+          onRedeem: subscriptionRedirect.openRedeem,
           onRefresh: subscriptionRedirect.refresh,
         } : null}
         onOpenRedemptionDialog={() => setRedemptionDialogOpen(true)}

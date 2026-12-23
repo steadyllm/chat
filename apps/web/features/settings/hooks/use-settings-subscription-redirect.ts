@@ -14,14 +14,18 @@ import { openPortalLink } from "@/shared/platform/portal-handoff";
  * The user center takes the payment and grants the entitlement, so this page only needs
  * to reload the overview: on its own when the window regains focus or becomes visible
  * (at most once per 30 seconds), and on demand through the "paid already? refresh" button.
+ * Gift cards are redeemed in the user center too: `openRedeem` opens its overview, where
+ * the redeem form lives, and the same return refresh picks up what the card granted.
  */
 export function useSettingsSubscriptionRedirect({
   accessToken,
   subscriptionURL,
+  userCenterURL,
   onOverviewChange,
 }: {
   accessToken: string;
   subscriptionURL: string | null;
+  userCenterURL: string | null;
   onOverviewChange: (overview: BillingOverview) => void;
 }) {
   const t = useTranslations("settings.subscriptionPage");
@@ -73,10 +77,20 @@ export function useSettingsSubscriptionRedirect({
     });
   }, [accessToken, resolveErrorMessage, subscriptionURL, t]);
 
+  const openRedeem = React.useCallback(() => {
+    if (!userCenterURL) return;
+    lastRefreshAtRef.current = null;
+    setAwaitingPayment(true);
+    void openPortalLink({ accessToken, target: "user_center", fallbackURL: userCenterURL }).catch((error: unknown) => {
+      toast.error(t("userCenter.openFailed"), { description: resolveErrorMessage(error, userCenterURL) });
+    });
+  }, [accessToken, resolveErrorMessage, t, userCenterURL]);
+
   return {
     awaitingPayment,
     refreshing,
     open,
+    openRedeem: userCenterURL ? openRedeem : null,
     refresh: React.useCallback(() => void refresh(true), [refresh]),
   };
 }
