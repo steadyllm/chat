@@ -137,7 +137,7 @@ func secretPayload(t *testing.T, repo *memoryRepo, field repository.SecretField,
 	if !ok {
 		return encrypt(t, key, value)
 	}
-	payload, err := keyring(t, key).EncryptStringBound(value, bind(repository.StoredSecret{OwnerUserID: repo.owners[id], PublicID: repo.publicIDs[id]}))
+	payload, err := keyring(t, key).EncryptStringBound(value, bind(repository.StoredSecret{ID: id, OwnerUserID: repo.owners[id], PublicID: repo.publicIDs[id]}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func readSecret(t *testing.T, ring *secretbox.Keyring, repo *memoryRepo, field r
 	if !ok {
 		return ring.DecryptString(repo.secrets[field][id])
 	}
-	return ring.DecryptStringBound(repo.secrets[field][id], bind(repository.StoredSecret{OwnerUserID: repo.owners[id], PublicID: repo.publicIDs[id]}))
+	return ring.DecryptStringBound(repo.secrets[field][id], bind(repository.StoredSecret{ID: id, OwnerUserID: repo.owners[id], PublicID: repo.publicIDs[id]}))
 }
 
 func encrypt(t *testing.T, key string, value string) string {

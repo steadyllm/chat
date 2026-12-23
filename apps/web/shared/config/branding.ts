@@ -7,7 +7,7 @@ export const DEFAULT_BRANDING: BrandingDTO = {
   description: "SteadyLLM Chat is a multi-model AI conversation system.",
   logoURL: "",
   userCenterURL: "https://my.steadyllm.com/",
-  subscriptionURL: "https://my.steadyllm.com/#/plan?category=chat",
+  subscriptionURL: "https://my.steadyllm.com/#/plan?product=chat",
   contactURL: "https://www.steadyllm.com/contact/",
   faviconURL: "/favicon.ico",
   pwaIcon192URL: pwaAsset("/pwa/icon-192.png"),

@@ -345,12 +345,13 @@ func (s *Service) resolveProviderAuthGrant(
 		}
 		return nil
 	}
-	userItem, subject, err := s.resolveProviderLoginCode(ctx, *provider, code, callbackURL, transaction.ProviderCodeVerifier)
+	userItem, claims, err := s.resolveProviderLoginClaims(ctx, *provider, code, callbackURL, transaction.ProviderCodeVerifier)
 	if err != nil {
 		return err
 	}
+	s.storeProviderRefreshToken(ctx, *provider, userItem.ID, claims.Subject, claims.RefreshToken)
 	grant.UserID = userItem.ID
-	grant.Subject = subject
+	grant.Subject = claims.Subject
 	return nil
 }
 

@@ -579,7 +579,11 @@ func TestResolveProviderLoginCodeAutoLinksGitHubVerifiedPrimaryEmail(t *testing.
 		ThirdPartyLoginEnabled: true,
 		AutoLinkVerifiedEmail:  true,
 	}, repo, nil)
-	userItem, subject, err := service.resolveProviderLoginCode(context.Background(), *provider, "code", "https://api.example.com/api/v1/auth/providers/github/callback", strings.Repeat("a", 43))
+	userItem, claims, err := service.resolveProviderLoginClaims(context.Background(), *provider, "code", "https://api.example.com/api/v1/auth/providers/github/callback", strings.Repeat("a", 43))
+	subject := ""
+	if claims != nil {
+		subject = claims.Subject
+	}
 	if err != nil {
 		t.Fatalf("expected github login to auto-link existing email, got %v", err)
 	}
@@ -652,7 +656,7 @@ func TestResolveProviderLoginCodeReturnsErrorWhenGitHubEmailsUnavailable(t *test
 		ThirdPartyLoginEnabled: true,
 		AutoLinkVerifiedEmail:  true,
 	}, repo, nil)
-	_, _, err = service.resolveProviderLoginCode(context.Background(), *provider, "code", "https://api.example.com/api/v1/auth/providers/github/callback", strings.Repeat("a", 43))
+	_, _, err = service.resolveProviderLoginClaims(context.Background(), *provider, "code", "https://api.example.com/api/v1/auth/providers/github/callback", strings.Repeat("a", 43))
 	if err == nil || !strings.Contains(err.Error(), "github provider emails failed") {
 		t.Fatalf("expected github email lookup error, got %v", err)
 	}

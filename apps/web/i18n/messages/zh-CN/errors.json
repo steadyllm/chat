@@ -50,6 +50,7 @@
     "passwordResetFailed": "密码重置失败，请检查邮箱、验证码和新密码。",
     "passwordResetRequired": "请先完成密码重置。",
     "passwordReuseNotAllowed": "新密码不能与初始密码相同。",
+    "portalHandoffTargetInvalid": "无法打开该用户中心页面。",
     "providerAccountNotRegistered": "该第三方账号尚未注册。",
     "providerAlreadyBound": "该身份源已绑定。",
     "providerAuthUrlNotConfigured": "身份源授权地址未配置。",

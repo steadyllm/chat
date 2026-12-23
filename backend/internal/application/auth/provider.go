@@ -135,9 +135,10 @@ type providerIdentityInput struct {
 }
 
 type oauthTokenResponse struct {
-	AccessToken string
-	TokenType   string
-	IDToken     string
+	AccessToken  string
+	TokenType    string
+	IDToken      string
+	RefreshToken string
 }
 
 type oidcDiscoveryDocument struct {
@@ -339,6 +340,8 @@ type providerProfileClaims struct {
 	AvatarURL     string
 	EmailVerified bool
 	ProfileJSON   string
+	// RefreshToken 是身份源随本次授权签发的 refresh token，只在内存中传递，不进入一次性授权凭证。
+	RefreshToken string
 }
 
 // fetchProviderProfileClaims 用授权码换取令牌并拉取用户信息，不读写本地用户。
@@ -373,19 +376,21 @@ func (s *Service) fetchProviderProfileClaims(
 		AvatarURL:     claimString(profile, provider.AvatarField),
 		EmailVerified: resolveProviderEmailVerified(profile, provider),
 		ProfileJSON:   string(profileJSON),
+		RefreshToken:  tokenResponse.RefreshToken,
 	}, nil
 }
 
-func (s *Service) resolveProviderLoginCode(
+// resolveProviderLoginClaims 用授权码解析或创建本地用户，并返回身份源资料（含 refresh token）。
+func (s *Service) resolveProviderLoginClaims(
 	ctx context.Context,
 	provider domainuser.IdentityProvider,
 	code string,
 	redirectURI string,
 	codeVerifier string,
-) (*domainuser.User, string, error) {
+) (*domainuser.User, *providerProfileClaims, error) {
 	claims, err := s.fetchProviderProfileClaims(ctx, provider, code, redirectURI, codeVerifier)
 	if err != nil {
-		return nil, "", err
+		return nil, nil, err
 	}
 	userItem, err := s.resolveProviderUser(ctx, resolveProviderUserInput{
 		Provider:      provider,
@@ -397,9 +402,9 @@ func (s *Service) resolveProviderLoginCode(
 		ProfileJSON:   claims.ProfileJSON,
 	})
 	if err != nil {
-		return nil, "", err
+		return nil, nil, err
 	}
-	return userItem, claims.Subject, nil
+	return userItem, claims, nil
 }
 
 func (s *Service) completeProviderLoginForUser(
@@ -1059,9 +1064,10 @@ func parseOAuthTokenResponse(raw []byte) (oauthTokenResponse, error) {
 		return oauthTokenResponse{}, err
 	}
 	return oauthTokenResponse{
-		AccessToken: claimString(payload, "access_token"),
-		TokenType:   claimString(payload, "token_type"),
-		IDToken:     claimString(payload, "id_token"),
+		AccessToken:  claimString(payload, "access_token"),
+		TokenType:    claimString(payload, "token_type"),
+		IDToken:      claimString(payload, "id_token"),
+		RefreshToken: claimString(payload, "refresh_token"),
 	}, nil
 }
 

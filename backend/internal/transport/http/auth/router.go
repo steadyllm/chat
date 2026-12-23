@@ -66,6 +66,7 @@ func (m *Module) RegisterProtectedRoutes(authRequired *gin.RouterGroup, gate mid
 	identityProviders.POST("/me/identities/providers/:slug/authorize", m.Handler.StartProviderBindBridge)
 	identityProviders.POST("/me/identities/providers/:slug/exchange", m.Handler.ExchangeProviderBindBridgeGrant)
 	identityProviders.DELETE("/me/identities/:identity_id", m.Handler.DeleteCurrentUserIdentity)
+	identityProviders.POST("/me/portal-handoff", m.Handler.CreatePortalHandoff)
 }
 
 // RegisterAdminRoutes 注册仅限管理员的身份提供方路由。

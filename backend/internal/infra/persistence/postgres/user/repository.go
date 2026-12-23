@@ -2291,3 +2291,43 @@ func toModelUserIdentity(item *domainuser.UserIdentity) *models.UserIdentity {
 		LastLoginAt:         item.LastLoginAt,
 	}
 }
+
+// GetUserIdentityOAuthRefreshToken 读取身份绑定记录上的 refresh token 密文；记录不存在返回 ErrNotFound。
+func (r *Repo) GetUserIdentityOAuthRefreshToken(ctx context.Context, identityID uint) (string, error) {
+	var row models.UserIdentity
+	err := r.db.WithContext(ctx).
+		Select("id", "oauth_refresh_token_encrypted").
+		Where("id = ?", identityID).
+		First(&row).Error
+	if err != nil {
+		return "", translateError(err)
+	}
+	return row.OAuthRefreshTokenEncrypted, nil
+}
+
+// ReplaceUserIdentityOAuthRefreshToken 仅在密文仍为 previous 时写入 next；不改动 updated_at。
+func (r *Repo) ReplaceUserIdentityOAuthRefreshToken(ctx context.Context, identityID uint, previous string, next string) (bool, error) {
+	result := r.db.WithContext(ctx).
+		Model(&models.UserIdentity{}).
+		Where("id = ? AND oauth_refresh_token_encrypted = ?", identityID, previous).
+		UpdateColumn("oauth_refresh_token_encrypted", next)
+	if result.Error != nil {
+		return false, translateError(result.Error)
+	}
+	return result.RowsAffected == 1, nil
+}
+
+// SetUserIdentityOAuthRefreshToken 无条件写入 refresh token 密文（登录时身份源刚签发的新令牌）。
+func (r *Repo) SetUserIdentityOAuthRefreshToken(ctx context.Context, identityID uint, ciphertext string) error {
+	result := r.db.WithContext(ctx).
+		Model(&models.UserIdentity{}).
+		Where("id = ?", identityID).
+		UpdateColumn("oauth_refresh_token_encrypted", ciphertext)
+	if result.Error != nil {
+		return translateError(result.Error)
+	}
+	if result.RowsAffected == 0 {
+		return repository.ErrNotFound
+	}
+	return nil
+}

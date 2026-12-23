@@ -50,6 +50,7 @@
     "passwordResetFailed": "Password reset failed. Check your email, code, and new password.",
     "passwordResetRequired": "Password reset is required.",
     "passwordReuseNotAllowed": "The new password must be different from the bootstrap password.",
+    "portalHandoffTargetInvalid": "This user center page cannot be opened.",
     "providerAccountNotRegistered": "This provider account is not registered.",
     "providerAlreadyBound": "This provider is already linked.",
     "providerAuthUrlNotConfigured": "Provider authorization URL is not configured.",

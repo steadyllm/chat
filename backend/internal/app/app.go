@@ -358,6 +358,7 @@ func NewAppWithOptions(opts Options) (*App, error) {
 	)
 	authService.SetLogger(log)
 	authService.SetProviderAuthBridge(cacheBackend.ProviderAuthBridge())
+	authService.SetIdentityOAuthTokenStore(userRepo)
 	authService.SetObjectStoreProvider(objectStoreProvider)
 	authService.SetAuditWriter(auditService)
 	settingsService.SetAuthSafetyService(authService)

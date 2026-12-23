@@ -6,10 +6,11 @@ import type { BillingOverview } from "@/features/settings/hooks/use-settings-bil
 import { shouldRefreshBillingOnFocus } from "@/features/settings/model/billing-refresh";
 import { useLocalizedErrorMessage } from "@/i18n/use-localized-error";
 import { getBillingOverview } from "@/shared/api/billing";
-import { openExternal } from "@/shared/platform/desktop-open";
+import { openPortalLink } from "@/shared/platform/portal-handoff";
 
 /**
- * Sends purchases to the user center when the server configures a subscription link.
+ * Sends purchases to the user center when the server configures a subscription link,
+ * signed in through a one-time link when the server can issue one (otherwise the plain link).
  * The user center takes the payment and grants the entitlement, so this page only needs
  * to reload the overview: on its own when the window regains focus or becomes visible
  * (at most once per 30 seconds), and on demand through the "paid already? refresh" button.
@@ -67,10 +68,10 @@ export function useSettingsSubscriptionRedirect({
     // The first return after leaving always refreshes, however soon it comes.
     lastRefreshAtRef.current = null;
     setAwaitingPayment(true);
-    void openExternal(subscriptionURL).catch((error: unknown) => {
+    void openPortalLink({ accessToken, target: "subscription", fallbackURL: subscriptionURL }).catch((error: unknown) => {
       toast.error(t("userCenter.openFailed"), { description: resolveErrorMessage(error, subscriptionURL) });
     });
-  }, [resolveErrorMessage, subscriptionURL, t]);
+  }, [accessToken, resolveErrorMessage, subscriptionURL, t]);
 
   return {
     awaitingPayment,

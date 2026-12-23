@@ -624,6 +624,46 @@ func (h *Handler) ListCurrentUserIdentities(c *gin.Context) {
 	response.Success(c, UserIdentityListResponse{Results: toUserIdentityResponses(items)})
 }
 
+// CreatePortalHandoff godoc
+// @Summary 生成免登录进入用户中心的一次性链接
+// @Description 用当前用户保存的 SteadyLLM 授权向 Core 申请 60 秒内有效、只能使用一次的用户中心登录链接；无法免登录时返回 fallback，由客户端打开普通链接
+// @Tags auth
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param body body PortalHandoffRequest true "落地页"
+// @Success 200 {object} PortalHandoffResponseDoc
+// @Failure 400 {object} ErrorDoc
+// @Failure 401 {object} ErrorDoc
+// @Router /me/portal-handoff [post]
+func (h *Handler) CreatePortalHandoff(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	userID := middleware.MustUserID(c)
+	if userID == 0 {
+		response.ErrorFrom(c, http.StatusUnauthorized, errUnauthorized)
+		return
+	}
+	var req PortalHandoffRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ErrorFrom(c, http.StatusBadRequest, appauth.ErrPortalHandoffTargetInvalid)
+		return
+	}
+	result, err := h.service.CreatePortalHandoff(c.Request.Context(), userID, appauth.PortalHandoffTarget(req.Target))
+	if err != nil {
+		if errors.Is(err, appauth.ErrPortalHandoffTargetInvalid) {
+			response.ErrorFrom(c, http.StatusBadRequest, err)
+			return
+		}
+		response.ErrorFrom(c, http.StatusUnauthorized, errUnauthorized)
+		return
+	}
+	response.Success(c, PortalHandoffResponse{
+		URL:      result.URL,
+		Fallback: result.URL == "",
+		Reason:   result.FallbackReason,
+	})
+}
+
 // DeleteCurrentUserIdentity godoc
 // @Summary 解绑当前用户的第三方身份
 // @Description 解除当前用户与指定第三方身份的关联；不允许移除最后一种登录方式

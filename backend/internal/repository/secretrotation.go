@@ -13,6 +13,7 @@ const (
 	SecretFieldPersonalProviderAPIKey   SecretField = "llm_user_providers.api_key_enc"
 	SecretFieldMCPAuthToken             SecretField = "mcp_servers.auth_token_enc"
 	SecretFieldIdentityProviderSecret   SecretField = "identity_providers.client_secret_encrypted"
+	SecretFieldIdentityRefreshToken     SecretField = "identity_user_links.oauth_refresh_token_encrypted"
 	SecretFieldTOTPSecret               SecretField = "identity_mfa_settings.totp_secret_encrypted"
 	SecretFieldModerationText           SecretField = "content_moderation_events.encrypted_text"
 	SecretFieldSystemSetting            SecretField = "system_settings.value"
@@ -21,7 +22,7 @@ const (
 )
 
 // StoredSecret 是一条非空的密文记录。
-// OwnerUserID 与 PublicID 只在密文绑定到记录的字段（个人服务商 API Key）上填写，用于还原绑定上下文。
+// OwnerUserID 与 PublicID 只在密文绑定到记录的字段（个人服务商 API Key、身份源 refresh token）上填写，用于还原绑定上下文。
 type StoredSecret struct {
 	ID          uint
 	Value       string

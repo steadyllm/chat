@@ -237,6 +237,20 @@ type UserIdentityListResponse struct {
 	Results []UserIdentityResponse `json:"results"`
 }
 
+// PortalHandoffRequest 选择免登录进入用户中心的落地页。
+type PortalHandoffRequest struct {
+	// Target 为 subscription（Chat 套餐页）或 user_center（用户中心首页）。
+	Target string `json:"target" binding:"required,oneof=subscription user_center"`
+}
+
+// PortalHandoffResponse 返回一次性用户中心登录链接。
+// URL 为空表示无法免登录（Fallback 为 true），客户端应照常打开普通用户中心链接。
+type PortalHandoffResponse struct {
+	URL      string `json:"url"`
+	Fallback bool   `json:"fallback"`
+	Reason   string `json:"reason,omitempty"`
+}
+
 // DeleteUserIdentityResponse 确认身份已解除关联。
 type DeleteUserIdentityResponse struct {
 	Deleted bool `json:"deleted"`
@@ -601,6 +615,12 @@ type UpdateCurrentSessionLocationResponseDoc struct {
 type UserIdentityListResponseDoc struct {
 	ErrorMsg string                   `json:"errorMsg"`
 	Data     UserIdentityListResponse `json:"data"`
+}
+
+// PortalHandoffResponseDoc 免登录进入用户中心的响应（Swagger 用）。
+type PortalHandoffResponseDoc struct {
+	ErrorMsg string                `json:"errorMsg"`
+	Data     PortalHandoffResponse `json:"data"`
 }
 
 // DeleteUserIdentityResponseDoc 解绑第三方身份响应（Swagger 用）。

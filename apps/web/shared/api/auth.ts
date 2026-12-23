@@ -18,6 +18,8 @@ import type {
   MeData,
   PatchMePayload,
   PatchUsernamePayload,
+  PortalHandoffData,
+  PortalHandoffTarget,
   PasswordResetCompleteData,
   PasswordResetStartData,
   PasswordChangeVerificationStartData,
@@ -440,6 +442,19 @@ export async function exchangeProviderBindBridgeGrant(
   return authedRequest<UserIdentityData>(
     `/api/v1/me/identities/providers/${pathParam(slug)}/exchange`,
     { method: "POST", accessToken, body: input },
+  );
+}
+
+/** One-time user center sign-in link; `fallback` means open the plain link instead. */
+export async function createPortalHandoff(
+  accessToken: string,
+  target: PortalHandoffTarget,
+  signal?: AbortSignal,
+): Promise<PortalHandoffData> {
+  return authedRequest<PortalHandoffData>(
+    "/api/v1/me/portal-handoff",
+    { method: "POST", accessToken, body: { target }, signal },
+    true,
   );
 }
 

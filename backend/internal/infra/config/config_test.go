@@ -325,7 +325,7 @@ branding:
   description: Example description
   logo_url: https://cdn.example.com/logo.svg
   user_center_url: https://portal.example.com/account
-  subscription_url: https://portal.example.com/#/plan?category=chat
+  subscription_url: https://portal.example.com/#/plan?product=chat
   contact_url: https://support.example.com/contact
   favicon_url: https://cdn.example.com/favicon.ico
   pwa_icon_192_url: https://cdn.example.com/icon-192.png
@@ -345,7 +345,7 @@ branding:
 	if cfg.BrandUserCenterURL != "https://portal.example.com/account" || cfg.BrandContactURL != "https://support.example.com/contact" {
 		t.Fatalf("unexpected branding menu links: %q, %q", cfg.BrandUserCenterURL, cfg.BrandContactURL)
 	}
-	if cfg.BrandSubscriptionURL != "https://portal.example.com/#/plan?category=chat" {
+	if cfg.BrandSubscriptionURL != "https://portal.example.com/#/plan?product=chat" {
 		t.Fatalf("unexpected subscription link: %q", cfg.BrandSubscriptionURL)
 	}
 	if cfg.BrandLogoURL != "https://cdn.example.com/logo.svg" ||
@@ -387,12 +387,12 @@ func TestLoadSubscriptionURLDefaultsOverridesAndDisable(t *testing.T) {
 	chdir(t, t.TempDir())
 
 	cfg := Load()
-	if cfg.BrandSubscriptionURL != "https://my.steadyllm.com/#/plan?category=chat" {
+	if cfg.BrandSubscriptionURL != "https://my.steadyllm.com/#/plan?product=chat" {
 		t.Fatalf("unexpected default subscription link: %q", cfg.BrandSubscriptionURL)
 	}
 
-	t.Setenv("STEADY_SUBSCRIPTION_URL", " https://portal.example.com/#/plan?category=chat ")
-	if cfg = Load(); cfg.BrandSubscriptionURL != "https://portal.example.com/#/plan?category=chat" {
+	t.Setenv("STEADY_SUBSCRIPTION_URL", " https://portal.example.com/#/plan?product=chat ")
+	if cfg = Load(); cfg.BrandSubscriptionURL != "https://portal.example.com/#/plan?product=chat" {
 		t.Fatalf("subscription override not applied: %q", cfg.BrandSubscriptionURL)
 	}
 
@@ -407,6 +407,31 @@ func TestLoadSubscriptionURLDefaultsOverridesAndDisable(t *testing.T) {
 		t.Setenv("STEADY_SUBSCRIPTION_URL", off)
 		if cfg = Load(); cfg.BrandSubscriptionURL != "" {
 			t.Fatalf("subscription link %q should disable the redirect, got %q", off, cfg.BrandSubscriptionURL)
+		}
+	}
+}
+
+func TestLoadPortalHandoffProviderDefaultsOverridesAndDisable(t *testing.T) {
+	cleanupConfigEnv(t)
+	chdir(t, t.TempDir())
+
+	if cfg := Load(); cfg.BrandPortalHandoffProvider != "steadyllm" {
+		t.Fatalf("unexpected default portal handoff provider: %q", cfg.BrandPortalHandoffProvider)
+	}
+	t.Setenv("STEADY_PORTAL_HANDOFF_PROVIDER", " SteadyLLM-Staging ")
+	if cfg := Load(); cfg.BrandPortalHandoffProvider != "steadyllm-staging" {
+		t.Fatalf("override not applied: %q", cfg.BrandPortalHandoffProvider)
+	}
+	for _, invalid := range []string{"../steadyllm", "a b", "x0123456789012345678901234567890123456789012345678901234567890123456789"} {
+		t.Setenv("STEADY_PORTAL_HANDOFF_PROVIDER", invalid)
+		if cfg := Load(); cfg.BrandPortalHandoffProvider != "steadyllm" {
+			t.Fatalf("invalid provider %q accepted: %q", invalid, cfg.BrandPortalHandoffProvider)
+		}
+	}
+	for _, off := range []string{"off", "None", "disabled"} {
+		t.Setenv("STEADY_PORTAL_HANDOFF_PROVIDER", off)
+		if cfg := Load(); cfg.BrandPortalHandoffProvider != "" {
+			t.Fatalf("%q should disable portal handoff, got %q", off, cfg.BrandPortalHandoffProvider)
 		}
 	}
 }
@@ -469,6 +494,7 @@ func cleanupConfigEnv(t *testing.T) {
 		"CONFIG_FILE",
 		"STEADY_PORTAL_URL",
 		"STEADY_SUBSCRIPTION_URL",
+		"STEADY_PORTAL_HANDOFF_PROVIDER",
 		"STEADY_CONTACT_URL",
 		"APP_ENV",
 		"FRONTEND_DIST_DIR",

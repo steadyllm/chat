@@ -37,6 +37,7 @@ import {
 } from "@/components/ui/sidebar";
 import { SpinnerLabel } from "@/components/ui/spinner";
 import { NavDesktopDownload } from "@/features/shell/components/navigation/nav-desktop-download";
+import { useShellPortalLink } from "@/features/shell/hooks/use-shell-portal-link";
 import { useShellUserMenuActions } from "@/features/shell/hooks/use-shell-user-menu-actions";
 import { resolveUserMenuLink } from "@/features/shell/model/user-menu-links";
 import { APP_LOCALE_LABELS, APP_LOCALES } from "@/i18n/config";
@@ -62,6 +63,7 @@ export function NavUser({
   const userCenterURL = resolveUserMenuLink(branding.userCenterURL, DEFAULT_BRANDING.userCenterURL);
   const contactURL = resolveUserMenuLink(branding.contactURL, DEFAULT_BRANDING.contactURL);
   const { locale, loggingOut, savingLocale, onLogout, onLocaleSelect } = useShellUserMenuActions();
+  const openUserCenter = useShellPortalLink();
   const [open, setOpen] = React.useState(false);
   const [hasUnreadAnnouncement, setHasUnreadAnnouncement] = React.useState(() => getAnnouncementUnread());
   const skipTriggerFocusRef = React.useRef(false);
@@ -94,6 +96,18 @@ export function NavUser({
     event.preventDefault();
     closeAfterExternalOpen();
     void opening.catch(() => toast.error(t("externalLinkFailed")));
+  };
+
+  // The user center opens signed in when the server can issue a one-time link. Modified
+  // clicks (new tab or window) keep the plain link: native in a browser, system browser on desktop.
+  const openUserCenterLink = (url: string) => (event: React.MouseEvent<HTMLAnchorElement>) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+      openDesktopLink(url)(event);
+      return;
+    }
+    event.preventDefault();
+    closeAfterExternalOpen();
+    void openUserCenter(url).catch(() => toast.error(t("externalLinkFailed")));
   };
 
   const openAnnouncementsFromMenu = React.useCallback((event: Event) => {
@@ -196,7 +210,7 @@ export function NavUser({
                 <DropdownMenuGroup>
                   {userCenterURL ? (
                     <DropdownMenuItem asChild onSelect={closeAfterExternalOpen}>
-                      <a href={userCenterURL} rel="noreferrer" onClick={openDesktopLink(userCenterURL)}>
+                      <a href={userCenterURL} rel="noreferrer" onClick={openUserCenterLink(userCenterURL)}>
                         <span className="min-w-0 flex-1 truncate">{t("returnToUserCenter")}</span>
                       </a>
                     </DropdownMenuItem>

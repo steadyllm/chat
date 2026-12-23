@@ -13,8 +13,14 @@ import type {
   PasswordResetCompleteResponse,
   PasswordResetStartResponse,
   PatchMeRequest,
+  PortalHandoffRequest,
+  PortalHandoffResponse,
   UpdateCurrentSessionLocationRequest,
 } from "@deeix/api-contract";
+
+export type PortalHandoffTarget = PortalHandoffRequest["target"];
+
+export type PortalHandoffData = PortalHandoffResponse;
 
 export type UserIdentityProviderSummaryDTO = AuthUserIdentityProviderSummaryResponse;
 

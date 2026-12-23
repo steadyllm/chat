@@ -28,3 +28,18 @@ export function resolveSubscriptionLink(value: string | undefined, fallback: str
   if (typeof value === "string" && value.trim() === "") return null;
   return resolveUserMenuLink(value, fallback);
 }
+
+/**
+ * Choose between a one-time user center sign-in link and the plain link it stands in for.
+ * The sign-in link is used only when it is a credential-free link on the plain link's own
+ * origin, so a bad server answer can never send the user to another site.
+ */
+export function pickPortalLink(handoffURL: string | null | undefined, fallbackURL: string): string {
+  const candidate = typeof handoffURL === "string" ? resolveUserMenuLink(handoffURL, undefined) : null;
+  if (!candidate) return fallbackURL;
+  try {
+    return new URL(candidate).origin === new URL(fallbackURL).origin ? candidate : fallbackURL;
+  } catch {
+    return fallbackURL;
+  }
+}

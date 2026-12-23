@@ -7634,6 +7634,39 @@ definitions:
     - data
     - errorMsg
     type: object
+  PortalHandoffRequest:
+    properties:
+      target:
+        description: Target 为 subscription（Chat 套餐页）或 user_center（用户中心首页）。
+        enum:
+        - subscription
+        - user_center
+        type: string
+    required:
+    - target
+    type: object
+  PortalHandoffResponse:
+    properties:
+      fallback:
+        type: boolean
+      reason:
+        type: string
+      url:
+        type: string
+    required:
+    - fallback
+    - url
+    type: object
+  PortalHandoffResponseDoc:
+    properties:
+      data:
+        $ref: '#/definitions/PortalHandoffResponse'
+      errorMsg:
+        type: string
+    required:
+    - data
+    - errorMsg
+    type: object
   PromptPresetDataResponse:
     properties:
       promptPreset:
@@ -22588,6 +22621,39 @@ paths:
       security:
       - BearerAuth: []
       summary: 完成首次引导
+      tags:
+      - auth
+  /me/portal-handoff:
+    post:
+      consumes:
+      - application/json
+      description: 用当前用户保存的 SteadyLLM 授权向 Core 申请 60 秒内有效、只能使用一次的用户中心登录链接；无法免登录时返回
+        fallback，由客户端打开普通链接
+      parameters:
+      - description: 落地页
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/PortalHandoffRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/PortalHandoffResponseDoc'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/AuthErrorDoc'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/AuthErrorDoc'
+      security:
+      - BearerAuth: []
+      summary: 生成免登录进入用户中心的一次性链接
       tags:
       - auth
   /me/username:

@@ -47,7 +47,9 @@ branding:
   user_center_url: https://my.steadyllm.com/
   # Where the subscription page sends every purchase, renewal, upgrade and top-up (STEADY_SUBSCRIPTION_URL overrides it).
   # Set it to "off" to keep Chat's built-in Stripe/EPay checkout instead.
-  subscription_url: https://my.steadyllm.com/#/plan?category=chat
+  subscription_url: https://my.steadyllm.com/#/plan?product=chat
+  # 免登录进入用户中心使用的身份源 slug；STEADY_PORTAL_HANDOFF_PROVIDER 可覆盖，设为 off 关闭。
+  portal_handoff_provider: steadyllm
   contact_url: https://www.steadyllm.com/contact/
   favicon_url: /favicon.ico
   pwa_icon_192_url: /pwa/icon-192.png

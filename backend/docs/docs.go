@@ -16373,6 +16373,57 @@ const docTemplate = `{
                 ]
             }
         },
+        "/me/portal-handoff": {
+            "post": {
+                "description": "用当前用户保存的 SteadyLLM 授权向 Core 申请 60 秒内有效、只能使用一次的用户中心登录链接；无法免登录时返回 fallback，由客户端打开普通链接",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "生成免登录进入用户中心的一次性链接",
+                "parameters": [
+                    {
+                        "description": "落地页",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/PortalHandoffRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/PortalHandoffResponseDoc"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/AuthErrorDoc"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/AuthErrorDoc"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
         "/me/username": {
             "patch": {
                 "description": "当前用户仅可自主修改一次登录用户名",
@@ -29066,6 +29117,55 @@ const docTemplate = `{
             "properties": {
                 "data": {
                     "$ref": "#/definitions/PlatformFileDeleteDataResponse"
+                },
+                "errorMsg": {
+                    "type": "string"
+                }
+            }
+        },
+        "PortalHandoffRequest": {
+            "type": "object",
+            "required": [
+                "target"
+            ],
+            "properties": {
+                "target": {
+                    "description": "Target 为 subscription（Chat 套餐页）或 user_center（用户中心首页）。",
+                    "type": "string",
+                    "enum": [
+                        "subscription",
+                        "user_center"
+                    ]
+                }
+            }
+        },
+        "PortalHandoffResponse": {
+            "type": "object",
+            "required": [
+                "fallback",
+                "url"
+            ],
+            "properties": {
+                "fallback": {
+                    "type": "boolean"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string"
+                }
+            }
+        },
+        "PortalHandoffResponseDoc": {
+            "type": "object",
+            "required": [
+                "data",
+                "errorMsg"
+            ],
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/PortalHandoffResponse"
                 },
                 "errorMsg": {
                     "type": "string"

@@ -22,6 +22,7 @@ func openTestDB(t *testing.T) *gorm.DB {
 	if err := db.AutoMigrate(
 		&models.LLMUpstream{}, &models.LLMUserProvider{}, &models.MCPServer{}, &models.AuthIdentityProvider{},
 		&models.UserTwoFactor{}, &models.ContentModerationEvent{}, &models.SystemSetting{}, &models.RedemptionCode{},
+		&models.UserIdentity{},
 	); err != nil {
 		t.Fatalf("migrate sqlite: %v", err)
 	}
@@ -50,6 +51,9 @@ func TestEverySecretFieldListsAndReplaces(t *testing.T) {
 			case "identity_mfa_settings":
 				columns += ", user_id"
 				values = append(values, id)
+			case "identity_user_links":
+				columns += ", user_id, provider_id, provider_subject, linked_at"
+				values = append(values, 40+id, 1, fmt.Sprintf("s%d", id), time.Now())
 			case "system_settings":
 				columns += ", namespace, key, value_type"
 				values = append(values, "ns", fmt.Sprintf("k%d", id), "string")
@@ -64,7 +68,11 @@ func TestEverySecretFieldListsAndReplaces(t *testing.T) {
 			t.Fatalf("%s: first page = %+v, %v", field, page, err)
 		}
 		// 绑定到记录的字段同时返回还原绑定上下文所需的列。
-		if _, bound := bindingColumns[field]; bound && (page[0].OwnerUserID != 41 || page[0].PublicID != "p1") {
+		wantPublicID := ""
+		if field == repository.SecretFieldPersonalProviderAPIKey {
+			wantPublicID = "p1"
+		}
+		if _, bound := bindingColumns[field]; bound && (page[0].OwnerUserID != 41 || page[0].PublicID != wantPublicID) {
 			t.Fatalf("%s: binding columns = %+v", field, page[0])
 		}
 		page, err = repo.ListSecrets(ctx, field, 1, 10)

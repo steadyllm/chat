@@ -217,6 +217,8 @@ type UserIdentity struct {
 	ProfileJSON         string     `gorm:"type:text;not null;default:'';comment:第三方用户资料JSON"`
 	LinkedAt            time.Time  `gorm:"not null;comment:绑定时间"`
 	LastLoginAt         *time.Time `gorm:"comment:最近使用此身份登录时间"`
+	// OAuthRefreshTokenEncrypted 是身份源签发的 refresh token 密文，绑定到本条记录；只有用户中心免登录跳转会用到。
+	OAuthRefreshTokenEncrypted string `gorm:"column:oauth_refresh_token_encrypted;type:text;not null;default:'';comment:身份源 refresh token 密文"`
 }
 
 func (UserIdentity) TableName() string {

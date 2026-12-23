@@ -9,6 +9,7 @@ import (
 	"time"
 
 	domainpersonalprovider "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/domain/personalprovider"
+	domainuser "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/domain/user"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/pkg/secretbox"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/repository"
 	"go.uber.org/zap"
@@ -26,6 +27,7 @@ var secretFields = []repository.SecretField{
 	repository.SecretFieldPersonalProviderAPIKey,
 	repository.SecretFieldMCPAuthToken,
 	repository.SecretFieldIdentityProviderSecret,
+	repository.SecretFieldIdentityRefreshToken,
 	repository.SecretFieldTOTPSecret,
 	repository.SecretFieldModerationText,
 }
@@ -34,6 +36,9 @@ var secretFields = []repository.SecretField{
 var secretBindings = map[repository.SecretField]func(item repository.StoredSecret) string{
 	repository.SecretFieldPersonalProviderAPIKey: func(item repository.StoredSecret) string {
 		return domainpersonalprovider.APIKeyBinding(item.OwnerUserID, item.PublicID)
+	},
+	repository.SecretFieldIdentityRefreshToken: func(item repository.StoredSecret) string {
+		return domainuser.IdentityOAuthRefreshTokenBinding(item.ID, item.OwnerUserID)
 	},
 }
 
