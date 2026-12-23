@@ -1,6 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "SteadyLLM Chat",
+  "mainBinaryName": "steadyllm-chat",
   "version": "0.4.6",
   "identifier": "com.steadyllm.chat.desktop",
   "build": {

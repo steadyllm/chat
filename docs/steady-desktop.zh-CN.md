@@ -2,7 +2,7 @@
 
 桌面客户端在 `apps/desktop`，是 Tauri 2 外壳，加载 `apps/web` 的静态构建。与上游 DEEIX Chat 的区别：
 
-- 产品名 **SteadyLLM Chat**，bundle id `com.steadyllm.chat.desktop`（开发版 `com.steadyllm.chat.desktop.dev`）。
+- 产品名 **SteadyLLM Chat**，bundle id `com.steadyllm.chat.desktop`（开发版 `com.steadyllm.chat.desktop.dev`），可执行文件 `steadyllm-chat`（`tauri.conf.json` 的 `mainBinaryName`；cargo 包名仍是 `deeix-chat-desktop`）。
 - 只连 `https://chat.steadyllm.com`：`src-tauri/src/policy.rs` 内置基线策略（`DefaultServerUrl` + `LockServerUrl=1` + `DisableLocalMode=1`），macOS、Linux 和 Windows 都生效。Windows 注册表 `HKLM/HKCU\SOFTWARE\Policies\SteadyLLM\Chat` 的同名值可以逐项覆盖它。
 - 不带 Go sidecar，也没有本地模式。构建桌面端不需要 Go。
 - 自动更新地址 `https://chat.steadyllm.com/desktop/latest.json`，用 SteadyLLM 自己的密钥签名。
@@ -37,7 +37,7 @@ source ~/.cargo/env
 pnpm install --frozen-lockfile
 ```
 
-只要 `.app`（快，用于本地试用，不出 dmg，也不出更新包）：
+只要 `.app`（快，用于本地试用，不出 dmg；没设置 `TAURI_SIGNING_PRIVATE_KEY` 时也不出更新包，macOS 上自动 ad-hoc 签名）：
 
 ```bash
 pnpm --filter @deeix/desktop build:app

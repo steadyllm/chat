@@ -4,14 +4,17 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { crc32, inflateRawSync } from "node:zlib";
 
 import {
   APP_EXE,
   MARKER_TEXT,
   archFromTriple,
+  binaryNames,
   cargoBinaryName,
   findBuildOutputs,
+  mainBinaryName,
   parseArgs,
   planEntries,
   portableAssetName,
@@ -76,6 +79,25 @@ test("reads the cargo binary name from [package]", () => {
   const toml = `[package]\nname = "deeix-chat-desktop"\nversion = "1"\n\n[lib]\nname = "deeix_chat_desktop_lib"\n`;
   assert.equal(cargoBinaryName(toml), "deeix-chat-desktop");
   assert.equal(cargoBinaryName(readFileSync(new URL("../src-tauri/Cargo.toml", import.meta.url), "utf8")), "deeix-chat-desktop");
+});
+
+test("reads mainBinaryName from tauri.conf.json and prefers it over the cargo name", () => {
+  assert.equal(mainBinaryName({ mainBinaryName: "steadyllm-chat" }), "steadyllm-chat");
+  assert.equal(mainBinaryName({}), null);
+  assert.equal(mainBinaryName({ mainBinaryName: " " }), null);
+  const tauri = JSON.parse(readFileSync(new URL("../src-tauri/tauri.conf.json", import.meta.url), "utf8"));
+  assert.equal(mainBinaryName(tauri), "steadyllm-chat");
+  assert.deepEqual(binaryNames(fileURLToPath(new URL("../src-tauri/", import.meta.url))), ["steadyllm-chat", "deeix-chat-desktop"]);
+  const dir = scratch();
+  try {
+    writeFileSync(join(dir, "Cargo.toml"), `[package]\nname = "app-bin"\n`);
+    writeFileSync(join(dir, "tauri.conf.json"), JSON.stringify({ mainBinaryName: "renamed" }));
+    assert.throws(() => findBuildOutputs(dir), /renamed\.exe or app-bin\.exe/);
+    const renamed = touch(join(dir, "target", "release", "renamed.exe"));
+    assert.equal(findBuildOutputs(dir).exe, renamed);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("finds the build outputs, preferring the bundler-signed sidecar", () => {

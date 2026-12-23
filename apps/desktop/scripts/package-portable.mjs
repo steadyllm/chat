@@ -2,7 +2,7 @@
 //
 //   SteadyLLM-Chat-<version>-windows-<arch>-portable[-offline].zip
 //   └── SteadyLLM Chat/
-//       ├── SteadyLLM Chat.exe      the cargo binary (deeix-chat-desktop.exe), renamed
+//       ├── SteadyLLM Chat.exe      the app binary (steadyllm-chat.exe), renamed
 //       ├── deeix-chat-server.exe   the local-mode sidecar, only when one was built
 //       │                           (the SteadyLLM build has none)
 //       ├── portable                marker that switches the app to portable mode
@@ -11,7 +11,7 @@
 //
 // Where the binaries come from after `tauri build` (verified against
 // tauri-bundler 2.9.4, used by @tauri-apps/cli 2.11.5):
-//   - target[/<triple>]/release/deeix-chat-desktop.exe is the *original*
+//   - target[/<triple>]/release/<binary>.exe is the *original*
 //     binary. The bundler patches the bundle type into it, signs it and packs
 //     it once per installer, then restores the unpatched, UNSIGNED original.
 //     So this exe reports no bundle type (the marker decides portable mode)
@@ -164,12 +164,31 @@ export function cargoBinaryName(cargoToml) {
   return name;
 }
 
+/** tauri.conf.json `mainBinaryName` (the app binary's name after `tauri build`), or null. */
+export function mainBinaryName(tauriConfig) {
+  const name = tauriConfig?.mainBinaryName;
+  return typeof name === "string" && name.trim() !== "" ? name.trim() : null;
+}
+
+/**
+ * Names the release exe may have: tauri-cli renames the cargo binary to
+ * `mainBinaryName` (SteadyLLM: steadyllm-chat) when that is set, so look for
+ * that first and fall back to the cargo [package] name.
+ */
+export function binaryNames(tauriDir) {
+  const configPath = join(tauriDir, "tauri.conf.json");
+  const main = existsSync(configPath) ? mainBinaryName(JSON.parse(readFileSync(configPath, "utf8"))) : null;
+  const cargo = cargoBinaryName(readFileSync(join(tauriDir, "Cargo.toml"), "utf8"));
+  return [...new Set([main, cargo].filter(Boolean))];
+}
+
 /** Locate the release exe and sidecar under src-tauri. */
 export function findBuildOutputs(tauriDir, triple = DEFAULT_TRIPLE) {
-  const binary = `${cargoBinaryName(readFileSync(join(tauriDir, "Cargo.toml"), "utf8"))}.exe`;
+  const names = binaryNames(tauriDir).map((name) => `${name}.exe`);
+  const binary = names.join(" or ");
   const newest = (paths) =>
     paths.filter((p) => existsSync(p)).sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0];
-  const exe = newest([join(tauriDir, "target", triple, "release", binary), join(tauriDir, "target", "release", binary)]);
+  const exe = newest(names.flatMap((name) => [join(tauriDir, "target", triple, "release", name), join(tauriDir, "target", "release", name)]));
   // First match wins: the bundler-signed source before tauri-build's copies.
   const sidecar = [
     join(tauriDir, "binaries", `${SIDECAR_STEM}-${triple}.exe`),
