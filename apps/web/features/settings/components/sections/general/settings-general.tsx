@@ -4,6 +4,7 @@ import * as React from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
+import { DesktopAppSettingsSection } from "@/features/desktop";
 import { useSettingsAppearancePersistence } from "@/features/settings/hooks/use-settings-appearance-persistence";
 import { useSettingsGeneralProfile } from "@/features/settings/hooks/use-settings-general-profile";
 import {
@@ -210,6 +211,9 @@ export function SettingsGeneral() {
         onFontSizeChange={handleFontSizeChange}
         onToastPositionChange={handleToastPositionChange}
       />
+
+      {/* Desktop shell only: renders nothing (separator included) in a browser. */}
+      <DesktopAppSettingsSection />
     </SettingsPage>
   );
 }

@@ -15,5 +15,9 @@
       "portable": "Portable"
     },
     "managed": "Some settings are managed by your organization"
+  },
+  "settingsSection": {
+    "title": "Desktop app",
+    "version": "Version"
   }
 }
