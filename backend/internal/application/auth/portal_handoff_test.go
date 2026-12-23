@@ -24,7 +24,11 @@ type fakeIdentityTokenStore struct {
 	writes int
 }
 
-func (s *fakeIdentityTokenStore) GetUserIdentityOAuthRefreshToken(_ context.Context, identityID uint) (string, error) {
+func (s *fakeIdentityTokenStore) GetUserIdentityOAuthRefreshToken(ctx context.Context, identityID uint) (string, error) {
+	// Like a real database call, a cancelled context fails the operation.
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	value, ok := s.values[identityID]
@@ -34,7 +38,11 @@ func (s *fakeIdentityTokenStore) GetUserIdentityOAuthRefreshToken(_ context.Cont
 	return value, nil
 }
 
-func (s *fakeIdentityTokenStore) ReplaceUserIdentityOAuthRefreshToken(_ context.Context, identityID uint, previous string, next string) (bool, error) {
+func (s *fakeIdentityTokenStore) ReplaceUserIdentityOAuthRefreshToken(ctx context.Context, identityID uint, previous string, next string) (bool, error) {
+	// Like a real database call, a cancelled context fails the operation.
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if current, ok := s.values[identityID]; !ok || current != previous {
@@ -45,7 +53,11 @@ func (s *fakeIdentityTokenStore) ReplaceUserIdentityOAuthRefreshToken(_ context.
 	return true, nil
 }
 
-func (s *fakeIdentityTokenStore) SetUserIdentityOAuthRefreshToken(_ context.Context, identityID uint, ciphertext string) error {
+func (s *fakeIdentityTokenStore) SetUserIdentityOAuthRefreshToken(ctx context.Context, identityID uint, ciphertext string) error {
+	// Like a real database call, a cancelled context fails the operation.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.values[identityID]; !ok {
@@ -70,6 +82,8 @@ type fakeCore struct {
 	targets      []string
 	refreshCode  int
 	handoffURL   string
+	// onRotated runs after Core has consumed the old refresh token, before it answers.
+	onRotated func()
 }
 
 func newFakeCore(t *testing.T, initialRefresh string) *fakeCore {
@@ -124,6 +138,9 @@ func (c *fakeCore) serve(w http.ResponseWriter, r *http.Request) {
 		access := "access-" + string(rune('a'+c.counter))
 		c.live[next] = true
 		c.access[access] = true
+		if c.onRotated != nil {
+			c.onRotated()
+		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"access_token": access, "refresh_token": next, "token_type": "Bearer", "expires_in": 900,
 		})
@@ -299,6 +316,33 @@ func TestCreatePortalHandoffRotatesTheTokenAndReturnsTheCoreLink(t *testing.T) {
 	}
 	if strings.Join(fixture.core.targets, ",") != "plan_chat,dashboard" {
 		t.Fatalf("unexpected core targets %v", fixture.core.targets)
+	}
+}
+
+func TestCreatePortalHandoffKeepsTheRotatedTokenWhenTheRequestIsCancelled(t *testing.T) {
+	fixture := newPortalFixture(t, nil)
+	fixture.storeInitialToken(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	// The browser gives up (8 s timeout or closed tab) after Core has already rotated the token.
+	fixture.core.onRotated = cancel
+
+	result, err := fixture.service.CreatePortalHandoff(ctx, 42, PortalHandoffTargetSubscription)
+	if err != nil {
+		t.Fatalf("handoff: %v", err)
+	}
+	if result.URL != "" || result.FallbackReason != PortalHandoffFallbackUnavailable {
+		t.Fatalf("expected the cancelled request to fall back, got %#v", result)
+	}
+	if got := fixture.storedToken(t); got != "refresh-b" {
+		t.Fatalf("expected the rotated token to be written back despite the cancellation, got %q", got)
+	}
+
+	// The next request uses the rotated token and Core sees no replay.
+	fixture.core.onRotated = nil
+	result, err = fixture.service.CreatePortalHandoff(context.Background(), 42, PortalHandoffTargetSubscription)
+	if err != nil || result.URL == "" || fixture.core.replays != 0 {
+		t.Fatalf("follow-up handoff: %#v %v replays=%d", result, err, fixture.core.replays)
 	}
 }
 

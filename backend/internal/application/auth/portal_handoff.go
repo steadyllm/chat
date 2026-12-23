@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"time"
 
 	domainuser "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/domain/user"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/repository"
@@ -42,6 +43,9 @@ type PortalHandoffResult struct {
 	URL            string
 	FallbackReason string
 }
+
+// portalHandoffRotationTimeout 覆盖一次令牌刷新（身份源客户端自身 10 秒超时）加上读写数据库。
+const portalHandoffRotationTimeout = 15 * time.Second
 
 // portalHandoffLocks 串行化同一身份的 refresh token 轮换：并发使用同一个旧令牌会被 Core 判为重放，
 // 整条令牌链随即作废。
@@ -127,7 +131,12 @@ func (s *Service) CreatePortalHandoff(ctx context.Context, userID uint, target P
 	mutex.Lock()
 	defer mutex.Unlock()
 
-	stored, err := s.identityOAuthTokens.GetUserIdentityOAuthRefreshToken(ctx, identity.ID)
+	// 从读出旧令牌到写回新令牌用服务端自己的期限，不跟随请求：客户端超时或断开时，Core 可能已经轮换，
+	// 新令牌若来不及写回，库里只剩已用过的旧令牌，下次使用会被当成重放，整条令牌链作废。
+	rotateCtx, cancelRotate := context.WithTimeout(context.WithoutCancel(ctx), portalHandoffRotationTimeout)
+	defer cancelRotate()
+
+	stored, err := s.identityOAuthTokens.GetUserIdentityOAuthRefreshToken(rotateCtx, identity.ID)
 	if err != nil {
 		if errors.Is(err, repository.ErrNotFound) {
 			return fallback(PortalHandoffFallbackNotLinked)
@@ -142,11 +151,11 @@ func (s *Service) CreatePortalHandoff(ctx context.Context, userID uint, target P
 	if err != nil {
 		// 密文已无法解密（换过主密钥或被改写）：清掉它，下次登录会重新保存。
 		s.warn("portal handoff: decrypt refresh token failed", zap.Uint("user_id", userID), zap.Error(err))
-		s.clearIdentityRefreshToken(ctx, identity.ID, stored)
+		s.clearIdentityRefreshToken(rotateCtx, identity.ID, stored)
 		return fallback(PortalHandoffFallbackRevoked)
 	}
 
-	_, tokenURL, _, err := s.resolveProviderEndpoints(ctx, *provider)
+	_, tokenURL, _, err := s.resolveProviderEndpoints(rotateCtx, *provider)
 	if err != nil {
 		return fallback(PortalHandoffFallbackUnavailable)
 	}
@@ -159,9 +168,9 @@ func (s *Service) CreatePortalHandoff(ctx context.Context, userID uint, target P
 		return fallback(PortalHandoffFallbackUnavailable)
 	}
 
-	tokens, rejected, err := s.refreshProviderToken(ctx, *provider, tokenURL, clientSecret, refreshToken)
+	tokens, rejected, err := s.refreshProviderToken(rotateCtx, *provider, tokenURL, clientSecret, refreshToken)
 	if rejected {
-		s.clearIdentityRefreshToken(ctx, identity.ID, stored)
+		s.clearIdentityRefreshToken(rotateCtx, identity.ID, stored)
 		s.warn("portal handoff: refresh token rejected", zap.Uint("user_id", userID))
 		return fallback(PortalHandoffFallbackRevoked)
 	}
@@ -176,7 +185,7 @@ func (s *Service) CreatePortalHandoff(ctx context.Context, userID uint, target P
 			next = ""
 		}
 	}
-	if replaced, replaceErr := s.identityOAuthTokens.ReplaceUserIdentityOAuthRefreshToken(ctx, identity.ID, stored, next); replaceErr != nil || !replaced {
+	if replaced, replaceErr := s.identityOAuthTokens.ReplaceUserIdentityOAuthRefreshToken(rotateCtx, identity.ID, stored, next); replaceErr != nil || !replaced {
 		s.warn("portal handoff: write back rotated refresh token failed", zap.Uint("user_id", userID), zap.Bool("replaced", replaced), zap.Error(replaceErr))
 	}
 
