@@ -14,6 +14,7 @@
     "test": "node --test 'scripts/*.test.mjs'",
     "build:web": "node scripts/build-web.mjs",
     "sync": "pnpm build:web && cap sync",
+    "sync:direct": "node scripts/build-web.mjs --distribution=direct && cap sync android",
     "open:ios": "cap open ios",
     "open:android": "cap open android",
     "run:ios": "cap run ios",
@@ -27,6 +28,7 @@
     "@capacitor/ios": "9.2.1",
     "@capacitor/keyboard": "9.0.0",
     "@capacitor/splash-screen": "9.0.3",
+    "@capgo/native-purchases": "9.0.1",
     "capacitor-secure-storage-plugin": "0.15.0"
   },
   "devDependencies": {

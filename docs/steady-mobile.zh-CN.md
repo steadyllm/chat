@@ -14,7 +14,8 @@
 ```bash
 pnpm install
 cd apps/mobile
-pnpm sync            # 构建手机版网页（固定服务器）并同步到 iOS 和安卓工程
+pnpm sync            # 构建商店版网页（固定服务器、App 内购买）并同步到 iOS 和安卓工程
+pnpm sync:direct     # 构建自己发行的安卓 APK（保留用户中心付款），只同步安卓工程
 pnpm open:ios        # 用 Xcode 打开，选模拟器或真机运行
 pnpm open:android    # 用 Android Studio 打开
 ```
@@ -32,8 +33,9 @@ pnpm open:android    # 用 Android Studio 打开
 | 识别平台 | `window.Capacitor.isNativePlatform()`，见 `apps/web/shared/platform/runtime.ts` 的 `isMobileApp()` |
 | 登录凭据 | 请求带 `X-Client-Platform: mobile`，refresh token 经响应体下发，存进 iOS Keychain / Android Keystore；续期由 `shared/platform/mobile-shell.ts` 完成 |
 | 第三方登录 | 应用内浏览器打开身份源，回调 `com.deeix.chat:/oauth/callback` 跳回 App，客户端 id 为 `com.deeix.chat.native`（后端已有） |
-| 外部链接、用户中心 | 在应用内浏览器打开（iOS 为 SFSafariViewController，安卓为 Custom Tabs） |
-| 跨域 | 后端内置放行 iOS 的 `capacitor://localhost` 和安卓的 `https://capacitor.localhost`，部署时无需配置 |
+| 外部链接、用户中心 | 在应用内浏览器打开（iOS 为 SFSafariViewController，安卓为 Custom Tabs）。商店版不显示用户中心 |
+| 购买套餐和充值 | 商店版（iOS 全部、Google Play 版）走 App 内购买，见下文“App 内购买”；自发 APK 和网页、桌面端一样去用户中心付款 |
+| 跨域 | 后端内置放行 iOS 的 `capacitor://capacitor.localhost`（及默认的 `capacitor://localhost`）和安卓的 `https://capacitor.localhost`，部署时无需配置 |
 | 页面路由 | 静态导出每个页面一个 HTML 文件，Capacitor 默认把无扩展名路径都回退到首页。iOS 用 `NextExportRouter`（`ios/App/App/CapacitorView.swift`），安卓用 `NextExportWebViewClient` 把 `/chat` 映射到 `chat.html` |
 | 桌面专属功能 | 托盘、多标签、自动更新、本地代理、下载桌面版入口在手机上都不显示 |
 
@@ -48,8 +50,10 @@ pnpm open:android    # 用 Android Studio 打开
 1. 生成上传密钥（只做一次，妥善保管，不要提交到仓库）：
    `keytool -genkey -v -keystore steadyllm-upload.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000`
 2. 在 Android Studio 里选 Build > Generate Signed App Bundle / APK。
-   - 直接给用户下载：选 APK
-   - 上架 Google Play：选 App Bundle（.aab）
+   - 直接给用户下载：先运行 `pnpm sync:direct`，再选 APK
+   - 上架 Google Play：先运行 `pnpm sync`，再选 App Bundle（.aab）
+
+   两种包的应用 id 相同，区别只在网页构建里的 `NEXT_PUBLIC_MOBILE_DISTRIBUTION`（`store` 或 `direct`）。打包前确认最后一次 sync 的是哪一种。
 
 ### iOS
 
@@ -58,12 +62,57 @@ pnpm open:android    # 用 Android Studio 打开
 
 ### 上架前检查
 
-- 付款：除美国区以外，App 里不能出现跳转到外部付款或续费的入口（App Store 审核指南 3.1.1）。当前版本的订阅、续费和充值按钮会打开用户中心，上架非美国区前需要先处理。
+- 付款：商店版只能用 App 内购买，不能出现跳转到外部付款、续费或兑换码的入口（App Store 审核指南 3.1.1，Google Play 付款政策）。商店版已隐藏用户中心、兑换码和 Chat 自带的 Stripe/易支付入口。
 - 账号删除：能注册账号就必须能在 App 内删除账号（5.1.1(v)）。
 - 第三方登录：提供 Google 等登录时，iOS 版需要同时提供“通过 Apple 登录”或同等的隐私登录方式（4.8）。
 - 中国大陆区：生成式 AI App 需要备案，上架时排除中国大陆区。
 
+## App 内购买
+
+商店版的订阅和充值由苹果或 Google 收款，Chat 后端校验购买凭证后，按商店交易号走用户中心同一套外部订单接口发放（`apple:<交易号>`、`google:<订单号>`），同一笔交易重复上报只发放一次。
+
+流程：
+
+1. App 打开订阅页时请求 `GET /api/v1/billing/iap/catalog`，拿到可售商品和当前账号的购买标识（StoreKit `appAccountToken` / Google Play `obfuscatedAccountId`），再向商店查询本地化价格。
+2. 用户在商店付款后，App 把凭证交给后端：iOS 发 StoreKit 2 签名交易（`POST /api/v1/billing/iap/apple/transactions`），安卓发购买令牌（`POST /api/v1/billing/iap/google/purchases`）。
+3. 后端校验（苹果按内置的 Apple Root CA - G3 校验证书链，Google 向 Play Developer API 查询），发放后安卓由后端确认或消耗购买，iOS 由 App 结束交易。没交给后端的交易下次打开订阅页会自动补交。
+4. 自动续费由商店的服务器通知驱动，不依赖 App 在线。
+5. “恢复购买”把当前商店账号的有效购买重新交给后端；属于其他 Chat 账号的购买会被拒绝。
+
+### 需要在商店后台做的事
+
+App Store Connect（需要先开通苹果开发者账号）：
+
+- 新建一个订阅群组，每个套餐建一个自动续期订阅商品；充值建消耗型商品。
+- App 信息 > App Store 服务器通知，生产和沙盒都填 V2 地址：`https://chat.steadyllm.com/api/v1/billing/iap/apple/notifications`
+
+Play Console：
+
+- 每个套餐建一个订阅商品和基础方案；充值建一次性商品。
+- 在 Google Cloud 建服务账号，在 Play Console 的“用户和权限”里授予查看财务数据和管理订单权限，下载 JSON 密钥。
+- 实时开发者通知：建 Pub/Sub 主题，授予 `google-play-developer-notifications@system.gserviceaccount.com` 发布权限，推送订阅的端点填 `https://chat.steadyllm.com/api/v1/billing/iap/google/notifications?token=<IAP_GOOGLE_NOTIFICATION_TOKEN>`。
+
+### 服务器环境变量
+
+四个 Compose 模板都已透传（staging 加 `STEADY_STAGING_` 前缀）。不设置 `IAP_PRODUCTS` 时整个功能关闭，商店版订阅页会提示“当前服务器还没有开通应用内购买”。
+
+| 变量 | 说明 |
+|---|---|
+| `IAP_PRODUCTS` | 商品和套餐的对应关系，JSON 数组。订阅：`{"productId":"chat.pro.month","kind":"subscription","priceId":5}`（`priceId` 是 Chat 套餐价格 id，每笔交易发放 `cycles` 个周期，默认 1）；充值：`{"productId":"chat.credit.10","kind":"topup","creditNanousd":10000000000}`（1 美元 = 10^9） |
+| `IAP_ACCOUNT_TOKEN_SECRET` | 64 位十六进制随机串（`openssl rand -hex 32`），用来签发购买标识。上线后不要更换，否则旧订阅的续费找不到用户 |
+| `IAP_APPLE_BUNDLE_ID` | `com.steadyllm.chat`，设置后开启苹果购买 |
+| `IAP_APPLE_ALLOW_SANDBOX` | 默认接受沙盒交易（TestFlight、苹果审核要用），设为 `false` 拒绝 |
+| `IAP_GOOGLE_PACKAGE_NAME` | `com.steadyllm.chat`，设置后开启 Google Play 购买 |
+| `IAP_GOOGLE_SERVICE_ACCOUNT_JSON` | 服务账号 JSON 密钥内容（或用 `IAP_GOOGLE_SERVICE_ACCOUNT_FILE` 指向文件） |
+| `IAP_GOOGLE_ALLOW_TEST` | 默认接受许可测试员的测试购买，设为 `false` 拒绝 |
+| `IAP_GOOGLE_NOTIFICATION_TOKEN` | Pub/Sub 推送地址里的 `token`，随机串 |
+
+商店内的商品价格在 App Store Connect 和 Play Console 里设置，和 Chat 套餐价格相互独立；苹果和 Google 会抽成 15% 到 30%。
+
 ## 已知限制
+
+- App 内购买的退款和撤销目前只确认通知、不自动收回已发放的周期，需要管理员在后台处理。
+- 商店版里在不同套餐之间升级或降级，iOS 由同一订阅群组自动处理；安卓目前按新购处理，旧订阅需要用户在 Google Play 里取消。
 
 - 推送通知尚未接入，后台生成完成不会提醒。
 - 网页里通过下载链接保存文件（导出对话、下载附件）在 WebView 里可能不生效，需要后续接入原生保存或分享。

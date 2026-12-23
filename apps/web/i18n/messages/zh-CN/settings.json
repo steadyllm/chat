@@ -713,6 +713,39 @@
       "invalidRedemptionCode": "请输入兑换码。",
       "redemptionSucceeded": "兑换成功",
       "redemptionFailed": "兑换失败"
+    },
+    "store": {
+      "title": "应用内购买",
+      "subscribe": "订阅",
+      "manage": "续费或升级",
+      "topUp": "充值",
+      "restore": "恢复购买",
+      "restoring": "恢复中",
+      "manageInStore": {
+        "apple": "在 App Store 管理订阅",
+        "google": "在 Google Play 管理订阅"
+      },
+      "dialogTitle": "选择套餐",
+      "dialogDescription": "通过 {store} 付款，订阅会按周期自动续费，可随时在 {store} 取消。",
+      "topUpDialogTitle": "充值余额",
+      "topUpDialogDescription": "通过 {store} 付款，余额到账后可用于超出套餐的用量。",
+      "storeName": {
+        "apple": "App Store",
+        "google": "Google Play"
+      },
+      "loading": "正在读取商品",
+      "empty": "暂时没有可购买的商品",
+      "unavailable": "当前服务器还没有开通应用内购买",
+      "buy": "购买",
+      "purchasing": "处理中",
+      "credit": "{credit} 余额",
+      "succeeded": "购买成功，权益已到账",
+      "pending": "付款处理中，完成后会自动到账",
+      "restored": "已恢复 {count} 笔购买",
+      "nothingToRestore": "没有需要恢复的购买",
+      "failed": "购买没有完成",
+      "accountMismatch": "这笔购买属于另一个账号",
+      "loadFailed": "无法读取商品"
     }
   },
   "modelsPage": {

@@ -82,16 +82,73 @@ export type SubscriptionUserCenterRedirect = {
   onRefresh: () => void;
 };
 
+/**
+ * Present in the App Store and Google Play builds: plans and top-ups are bought
+ * through the store, and gift cards, the user center and Chat's own checkout
+ * are not offered (store rules forbid pointing at purchases outside the app).
+ */
+export type SubscriptionStorePurchase = {
+  store: "apple" | "google";
+  /** null while the catalog loads; false when the server sells nothing in this store. */
+  available: boolean | null;
+  hasPaidPlan: boolean;
+  hasTopUps: boolean;
+  restoring: boolean;
+  onSubscribe: () => void;
+  onTopUp: () => void;
+  onRestore: () => void;
+  onManage: () => void;
+};
+
+function StorePurchaseLinks({ store }: { store: SubscriptionStorePurchase }) {
+  const t = useTranslations("settings.subscriptionPage.store");
+  if (store.available === false) {
+    return <p className="text-xs text-muted-foreground">{t("unavailable")}</p>;
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Button type="button" variant="ghost" size="sm" disabled={store.restoring || !store.available} onClick={store.onRestore}>
+        {store.restoring ? <SpinnerLabel>{t("restoring")}</SpinnerLabel> : (
+          <>
+            <RefreshCw className="size-3.5" />
+            {t("restore")}
+          </>
+        )}
+      </Button>
+      {store.hasPaidPlan ? (
+        <Button type="button" variant="ghost" size="sm" onClick={store.onManage}>
+          <ArrowUpRight className="size-3.5" />
+          {t(`manageInStore.${store.store}`)}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+function StoreTopUpButton({ store }: { store: SubscriptionStorePurchase }) {
+  const t = useTranslations("settings.subscriptionPage.store");
+  if (!store.hasTopUps) return null;
+  return (
+    <Button type="button" variant="outline" onClick={store.onTopUp}>
+      <Banknote className="size-3.5" />
+      {t("topUp")}
+    </Button>
+  );
+}
+
 function RedeemButton({
   userCenter,
+  store,
   disabled,
   onOpenRedemptionDialog,
 }: {
   userCenter: SubscriptionUserCenterRedirect | null;
+  store: SubscriptionStorePurchase | null;
   disabled: boolean;
   onOpenRedemptionDialog: () => void;
 }) {
   const t = useTranslations("settings.subscriptionPage");
+  if (store) return null;
   if (userCenter?.onRedeem) {
     return (
       <Button type="button" variant="outline" onClick={userCenter.onRedeem}>
@@ -282,6 +339,7 @@ type SubscriptionSummaryProps = {
   periodPercent: number;
   billingDisplay: BillingDisplayOptions;
   userCenter?: SubscriptionUserCenterRedirect | null;
+  store?: SubscriptionStorePurchase | null;
   onOpenRedemptionDialog: () => void;
   onOpenTopUpDialog: () => void;
   onPricingDialogOpenChange: (open: boolean) => void;
@@ -327,6 +385,7 @@ export function SubscriptionSummary({
   periodPercent,
   billingDisplay,
   userCenter = null,
+  store = null,
   onOpenRedemptionDialog,
   onOpenTopUpDialog,
   onPricingDialogOpenChange,
@@ -337,6 +396,7 @@ export function SubscriptionSummary({
   onConfirmPayment,
 }: SubscriptionSummaryProps) {
   const t = useTranslations("settings.subscriptionPage");
+  const tStore = useTranslations("settings.subscriptionPage.store");
   const selectedPlanActionKind = selectedPlan
     ? resolvePlanActionKind(
       selectedPlan,
@@ -381,8 +441,13 @@ export function SubscriptionSummary({
                 </p>
               </div>
               <div className="flex shrink-0 items-center gap-2">
-                <RedeemButton userCenter={userCenter} disabled={billingLoading || redemptionLoading} onOpenRedemptionDialog={onOpenRedemptionDialog} />
-                {userCenter ? (
+                <RedeemButton userCenter={userCenter} store={store} disabled={billingLoading || redemptionLoading} onOpenRedemptionDialog={onOpenRedemptionDialog} />
+                {store ? (
+                  <Button type="button" variant="outline" disabled={!store.available} onClick={store.onSubscribe}>
+                    <Banknote className="size-3.5" />
+                    {store.hasPaidPlan ? tStore("manage") : tStore("subscribe")}
+                  </Button>
+                ) : userCenter ? (
                   <Button type="button" variant="outline" onClick={userCenter.onOpen}>
                     <ArrowUpRight className="size-3.5" />
                     {userCenter.hasPaidPlan ? t("userCenter.manage") : t("userCenter.subscribe")}
@@ -395,7 +460,7 @@ export function SubscriptionSummary({
                 )}
               </div>
             </div>
-            {userCenter ? <UserCenterPaymentPrompt redirect={userCenter} /> : null}
+            {store ? <StorePurchaseLinks store={store} /> : userCenter ? <UserCenterPaymentPrompt redirect={userCenter} /> : null}
           </div>
 
           <SubscriptionEntitlementQueue
@@ -468,7 +533,7 @@ export function SubscriptionSummary({
             title={t("periodOverage.title")}
             value={t("periodOverage.balance", { value: formatAccountBalance(billingAccount?.balanceUSD ?? 0, billingDisplay) })}
             action={
-              userCenter ? <UserCenterTopUpButton redirect={userCenter} /> : topUpVisible ? (
+              store ? <StoreTopUpButton store={store} /> : userCenter ? <UserCenterTopUpButton redirect={userCenter} /> : topUpVisible ? (
                 <Button type="button" variant="outline" disabled={billingLoading || topUpLoading} onClick={onOpenTopUpDialog}>
                   <Banknote className="size-3.5" />
                   {t("usageBilling.topUp")}
@@ -486,8 +551,8 @@ export function SubscriptionSummary({
               title={t("usageBilling.title")}
               action={
                 <div className="flex items-center gap-2">
-                  <RedeemButton userCenter={userCenter} disabled={billingLoading || redemptionLoading} onOpenRedemptionDialog={onOpenRedemptionDialog} />
-                  {userCenter ? <UserCenterTopUpButton redirect={userCenter} /> : topUpVisible ? (
+                  <RedeemButton userCenter={userCenter} store={store} disabled={billingLoading || redemptionLoading} onOpenRedemptionDialog={onOpenRedemptionDialog} />
+                  {store ? <StoreTopUpButton store={store} /> : userCenter ? <UserCenterTopUpButton redirect={userCenter} /> : topUpVisible ? (
                     <Button type="button" variant="outline" disabled={billingLoading || topUpLoading} onClick={onOpenTopUpDialog}>
                       <Banknote className="size-3.5" />
                       {t("usageBilling.topUp")}
@@ -496,7 +561,7 @@ export function SubscriptionSummary({
                 </div>
               }
             />
-            {userCenter ? <UserCenterPaymentPrompt redirect={userCenter} /> : null}
+            {store ? <StorePurchaseLinks store={store} /> : userCenter ? <UserCenterPaymentPrompt redirect={userCenter} /> : null}
             <div className="grid grid-cols-2 gap-2 text-xs">
               <AccountMetricTile
                 label={t("usageBilling.balanceLabel")}

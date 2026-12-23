@@ -47,6 +47,9 @@ importers:
       '@capacitor/splash-screen':
         specifier: 9.0.3
         version: 9.0.3(@capacitor/core@9.2.1)
+      '@capgo/native-purchases':
+        specifier: 9.0.1
+        version: 9.0.1(@capacitor/core@9.2.1)
       capacitor-secure-storage-plugin:
         specifier: 0.15.0
         version: 0.15.0(@capacitor/core@9.2.1)
@@ -69,6 +72,9 @@ importers:
       '@capacitor/core':
         specifier: 9.2.1
         version: 9.2.1
+      '@capgo/native-purchases':
+        specifier: 9.0.1
+        version: 9.0.1(@capacitor/core@9.2.1)
       '@codemirror/commands':
         specifier: ^6.11.1
         version: 6.11.1
@@ -471,6 +477,11 @@ packages:
     resolution: {integrity: sha512-eqi3QjHHFw1DWLmKQyr2V6pMJRI/9sZlsUdTPKBiABs+my9NX9NmpsVkwLy/RKag2Opnd6Ztm2PCnCWytHJMZw==}
     peerDependencies:
       '@capacitor/core': '>=9.0.0'
+
+  '@capgo/native-purchases@9.0.1':
+    resolution: {integrity: sha512-HeIKMEWVdMyagMvzovCVrSAib6DweRRMdIkznGZWSELpulf/YQ8RzD0LEp7J09FIaOq4NOY/ZuuTs1mQPSgqfA==}
+    peerDependencies:
+      '@capacitor/core': ^9.0.0
 
   '@chevrotain/types@11.1.2':
     resolution: {integrity: sha512-U+HFai5+zmJCkK86QsaJtoITlboZHBqrVketcO2ROv865xfCMSFpELQoz1GkX5GzME8pTa+3kbKrZHQtI0gdbw==}
@@ -4282,6 +4293,10 @@ snapshots:
       '@capacitor/core': 9.2.1
 
   '@capacitor/splash-screen@9.0.3(@capacitor/core@9.2.1)':
+    dependencies:
+      '@capacitor/core': 9.2.1
+
+  '@capgo/native-purchases@9.0.1(@capacitor/core@9.2.1)':
     dependencies:
       '@capacitor/core': 9.2.1
 

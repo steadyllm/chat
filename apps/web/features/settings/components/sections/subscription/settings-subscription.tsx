@@ -9,6 +9,7 @@ import { Separator } from "@/components/ui/separator";
 import { type PaymentProvider, useSettingsBillingActions } from "@/features/settings/hooks/use-settings-billing-actions";
 import { useSettingsBillingOverview } from "@/features/settings/hooks/use-settings-billing-overview";
 import { useSettingsBillingUsageLog } from "@/features/settings/hooks/use-settings-billing-usage-log";
+import { useSettingsStorePurchases } from "@/features/settings/hooks/use-settings-store-purchases";
 import { useSettingsSubscriptionRedirect } from "@/features/settings/hooks/use-settings-subscription-redirect";
 import {
   formatAccountBalance,
@@ -24,9 +25,11 @@ import { DEFAULT_BRANDING } from "@/shared/config/branding";
 import { resolveRedeemLink, resolveSubscriptionLink } from "@/shared/config/branding-links";
 import { useBranding } from "@/shared/config/branding-provider";
 import { SettingsPage, SettingsSectionHeader } from "@/shared/components/settings-layout";
+import { useAppStore } from "@/shared/platform/use-app-store";
 import { type BillingDisplayOptions, normalizeBillingDisplayCurrency } from "@/entities/billing";
 import { SubscriptionActivityHeatmapSkeleton } from "./subscription-activity-heatmap-skeleton";
 import { RedemptionDialog, TopUpDialog } from "./subscription-billing-dialogs";
+import { SubscriptionStoreDialog } from "./subscription-store-dialog";
 import { SubscriptionSummary } from "./subscription-summary";
 import type { UsageTrendView } from "./subscription-trend";
 import { SubscriptionUsageLog } from "./subscription-usage-log";
@@ -87,7 +90,12 @@ export function SettingsSubscription() {
   // When the server names a subscription link, the user center takes every payment;
   // Chat's own checkout dialogs below stay for servers that turn the link off.
   const branding = useBranding();
-  const subscriptionURL = resolveSubscriptionLink(branding.subscriptionURL, DEFAULT_BRANDING.subscriptionURL);
+  // App Store and Google Play builds sell through in-app purchase only: no user center
+  // links, no gift cards and no Chat checkout (store rules). The direct APK keeps them.
+  const appStore = useAppStore();
+  const storePurchases = useSettingsStorePurchases({ store: appStore, accessToken, onOverviewChange: setBillingOverview });
+  const [storeDialogKind, setStoreDialogKind] = React.useState<"subscription" | "topup" | null>(null);
+  const subscriptionURL = appStore ? null : resolveSubscriptionLink(branding.subscriptionURL, DEFAULT_BRANDING.subscriptionURL);
   // Gift cards are redeemed in the user center as well, so Chat's own code dialog only stays
   // for servers without a subscription link.
   const userCenterURL = resolveRedeemLink(subscriptionURL, branding.userCenterURL, DEFAULT_BRANDING.userCenterURL);
@@ -316,6 +324,17 @@ export function SettingsSubscription() {
           onRedeem: subscriptionRedirect.openRedeem,
           onRefresh: subscriptionRedirect.refresh,
         } : null}
+        store={appStore ? {
+          store: appStore,
+          available: storePurchases.available,
+          hasPaidPlan: protectedPaidPlanRank > 0,
+          hasTopUps: storePurchases.offers.some((offer) => offer.kind === "topup"),
+          restoring: storePurchases.restoring,
+          onSubscribe: () => setStoreDialogKind("subscription"),
+          onTopUp: () => setStoreDialogKind("topup"),
+          onRestore: () => void storePurchases.restore(),
+          onManage: storePurchases.manage,
+        } : null}
         onOpenRedemptionDialog={() => setRedemptionDialogOpen(true)}
         onOpenTopUpDialog={() => setTopUpDialogOpen(true)}
         onPricingDialogOpenChange={setPricingDialogOpen}
@@ -377,6 +396,20 @@ export function SettingsSubscription() {
         onEPayTypeChange={setSelectedEPayType}
         onSubmit={() => void handleTopUp()}
       />
+
+      {appStore ? (
+        <SubscriptionStoreDialog
+          open={storeDialogKind !== null}
+          kind={storeDialogKind ?? "subscription"}
+          store={appStore}
+          offers={storePurchases.offers}
+          loading={storePurchases.loading}
+          purchasingID={storePurchases.purchasingID}
+          billingDisplay={billingDisplay}
+          onOpenChange={(open) => { if (!open) setStoreDialogKind(null); }}
+          onPurchase={(offer) => void storePurchases.purchase(offer).then((done) => { if (done) setStoreDialogKind(null); })}
+        />
+      ) : null}
 
       <RedemptionDialog
         open={redemptionDialogOpen}

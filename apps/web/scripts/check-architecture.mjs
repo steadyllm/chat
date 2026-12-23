@@ -51,7 +51,10 @@ const rules = [
     name: "Capacitor APIs only under shared/platform/",
     match: (file) =>
       file.imports.some(
-        (specifier) => specifier.startsWith("@capacitor/") || specifier.startsWith("capacitor-secure-storage-plugin"),
+        (specifier) =>
+          specifier.startsWith("@capacitor/") ||
+          specifier.startsWith("@capgo/") ||
+          specifier.startsWith("capacitor-secure-storage-plugin"),
       ),
     allow: (file) => file.path.startsWith("shared/platform/"),
   },
@@ -72,7 +75,9 @@ const rules = [
     // What the UI offers is decided by the server's capability flags, never by
     // the platform the client runs on (docs/ARCHITECTURE.md §4). The
     // admin and settings surfaces are pure feature surfaces, so a platform check
-    // there can only be doing visibility work.
+    // there can only be doing visibility work. The one platform rule they may
+    // follow is the store's: App Store / Google Play builds hide purchases made
+    // outside the app, read through useAppStore() (shared/platform).
     name: "feature visibility comes from capabilities, not the platform",
     match: (file) =>
       /\b(isDesktopApp|isMobileApp|isNativeApp)\(\)/.test(file.code) &&

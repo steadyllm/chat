@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { DEFAULT_MOBILE_API_BASE_URL, resolveMobileApiBaseURL } from "./mobile-config.mjs";
+import { DEFAULT_MOBILE_API_BASE_URL, resolveMobileApiBaseURL, resolveMobileDistribution } from "./mobile-config.mjs";
 
 test("defaults to the production server", () => {
   assert.equal(resolveMobileApiBaseURL(undefined), DEFAULT_MOBILE_API_BASE_URL);
@@ -23,4 +23,10 @@ test("refuses anything but a bare https origin", () => {
   ]) {
     assert.throws(() => resolveMobileApiBaseURL(bad), undefined, bad);
   }
+});
+
+test("distribution defaults to the store build", () => {
+  assert.equal(resolveMobileDistribution(undefined), "store");
+  assert.equal(resolveMobileDistribution(" Direct "), "direct");
+  assert.throws(() => resolveMobileDistribution("apk"));
 });

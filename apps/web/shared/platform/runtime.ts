@@ -20,6 +20,29 @@ export function isMobileApp(): boolean {
   return typeof window !== "undefined" && window.Capacitor?.isNativePlatform?.() === true;
 }
 
+/**
+ * App store that sells plans in this build, or null when plans are bought in
+ * the user center. iOS builds always ship through the App Store. Android builds
+ * go to Google Play unless built with NEXT_PUBLIC_MOBILE_DISTRIBUTION=direct
+ * (the APK distributed from our own site), which keeps the user center links.
+ */
+export function resolveAppStore(): "apple" | "google" | null {
+  if (!isMobileApp()) return null;
+  const platform = window.Capacitor?.getPlatform?.();
+  if (platform === "ios") return "apple";
+  if (platform === "android" && process.env.NEXT_PUBLIC_MOBILE_DISTRIBUTION !== "direct") return "google";
+  return null;
+}
+
+/**
+ * True in the App Store and Google Play builds. Store rules require plans to be
+ * sold through in-app purchase there, so purchase links to the user center,
+ * Chat's own checkout and gift card redemption are all hidden.
+ */
+export function isStoreBuild(): boolean {
+  return resolveAppStore() !== null;
+}
+
 /** True inside either native shell: the page is a bundled copy, not served by the web origin. */
 export function isNativeApp(): boolean {
   return isDesktopApp() || isMobileApp();

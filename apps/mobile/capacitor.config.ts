@@ -6,8 +6,9 @@ import type { CapacitorConfig } from "@capacitor/cli";
 // The webview origins below are built into the backend's CORS allowlist and
 // native-client detection (backend/internal/transport/http/middleware/cors.go,
 // .../auth/token_delivery.go). Change them in both places or not at all:
-//   - iOS:     capacitor://localhost (Capacitor default)
-//   - Android: https://capacitor.localhost (server.hostname below)
+// server.hostname applies to both platforms:
+//   - iOS:     capacitor://capacitor.localhost
+//   - Android: https://capacitor.localhost
 const config: CapacitorConfig = {
   appId: "com.steadyllm.chat",
   appName: "SteadyLLM Chat",
@@ -29,6 +30,11 @@ const config: CapacitorConfig = {
     },
     Keyboard: {
       resizeOnFullScreen: true,
+    },
+    // The backend grants a purchase before it is finished or acknowledged
+    // (apps/web/shared/platform/store-purchases.ts), so never finish on the device first.
+    NativePurchases: {
+      autoFinishTransactions: false,
     },
   },
 };

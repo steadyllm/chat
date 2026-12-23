@@ -573,5 +573,11 @@
     "upstreamUnavailable": "无法连接服务商，请检查地址和协议。",
     "modelUnavailable": "该模型暂不可用，请检查自定义服务商设置或更换模型。",
     "duplicate": "该 API Key 已添加。"
+  },
+  "iap": {
+    "unavailable": "当前服务器没有开通应用内购买。",
+    "invalidPurchase": "无法向商店核实这笔购买。",
+    "unknownProduct": "服务器不出售这个商品。",
+    "accountMismatch": "这笔购买属于另一个账号。"
   }
 }
