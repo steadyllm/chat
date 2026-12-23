@@ -1,0 +1,35 @@
+{
+  "name": "@deeix/mobile",
+  "version": "0.4.6",
+  "private": true,
+  "type": "module",
+  "description": "SteadyLLM Chat mobile shell (Capacitor). Loads the apps/web static build pinned to one server, and adds Keychain/Keystore storage and OAuth deep links.",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "sync:version": "node ../../scripts/sync-version.mjs mobile",
+    "check:version": "node ../../scripts/sync-version.mjs --check mobile",
+    "check": "pnpm check:version",
+    "test": "node --test 'scripts/*.test.mjs'",
+    "build:web": "node scripts/build-web.mjs",
+    "sync": "pnpm build:web && cap sync",
+    "open:ios": "cap open ios",
+    "open:android": "cap open android",
+    "run:ios": "cap run ios",
+    "run:android": "cap run android"
+  },
+  "dependencies": {
+    "@capacitor/android": "9.2.1",
+    "@capacitor/app": "9.0.3",
+    "@capacitor/browser": "9.0.3",
+    "@capacitor/core": "9.2.1",
+    "@capacitor/ios": "9.2.1",
+    "@capacitor/keyboard": "9.0.0",
+    "@capacitor/splash-screen": "9.0.3",
+    "capacitor-secure-storage-plugin": "0.15.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "9.2.1"
+  }
+}
