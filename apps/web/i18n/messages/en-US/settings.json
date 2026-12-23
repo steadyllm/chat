@@ -489,6 +489,16 @@
       "empty": "No subscription plan is available.",
       "subscribe": "Subscribe"
     },
+    "userCenter": {
+      "subscribe": "Subscribe in User Center",
+      "manage": "Renew or upgrade in User Center",
+      "topUp": "Top up in User Center",
+      "paidPrompt": "Finished paying in the User Center? Refresh to see your latest subscription and quota.",
+      "refresh": "Refresh",
+      "refreshing": "Refreshing",
+      "refreshed": "Subscription status refreshed",
+      "openFailed": "Couldn't open the User Center"
+    },
     "quota": {
       "week": "Weekly usage limit",
       "hours": "{hours}-hour usage limit",

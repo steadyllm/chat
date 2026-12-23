@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Banknote, Check, Coins, Ticket, Wallet } from "lucide-react";
+import { ArrowUpRight, Banknote, Check, Coins, RefreshCw, Ticket, Wallet } from "lucide-react";
 import { useTranslations } from "next-intl";
 
 import { Button } from "@/components/ui/button";
@@ -70,6 +70,43 @@ type PlanActionLabels = {
   upgrade: string;
   freeBlocked: string;
 };
+
+/** Present when the server sends purchases to the user center instead of Chat's own checkout. */
+export type SubscriptionUserCenterRedirect = {
+  hasPaidPlan: boolean;
+  awaitingPayment: boolean;
+  refreshing: boolean;
+  onOpen: () => void;
+  onRefresh: () => void;
+};
+
+function UserCenterPaymentPrompt({ redirect }: { redirect: SubscriptionUserCenterRedirect }) {
+  const t = useTranslations("settings.subscriptionPage");
+  if (!redirect.awaitingPayment) return null;
+  return (
+    <div className="flex flex-col gap-2 rounded-md bg-muted/35 px-3 py-2.5 text-xs sm:flex-row sm:items-center sm:justify-between">
+      <p className="text-muted-foreground">{t("userCenter.paidPrompt")}</p>
+      <Button type="button" variant="outline" size="sm" className="self-start sm:self-auto" disabled={redirect.refreshing} onClick={redirect.onRefresh}>
+        {redirect.refreshing ? <SpinnerLabel>{t("userCenter.refreshing")}</SpinnerLabel> : (
+          <>
+            <RefreshCw className="size-3.5" />
+            {t("userCenter.refresh")}
+          </>
+        )}
+      </Button>
+    </div>
+  );
+}
+
+function UserCenterTopUpButton({ redirect }: { redirect: SubscriptionUserCenterRedirect }) {
+  const t = useTranslations("settings.subscriptionPage");
+  return (
+    <Button type="button" variant="outline" onClick={redirect.onOpen}>
+      <ArrowUpRight className="size-3.5" />
+      {t("userCenter.topUp")}
+    </Button>
+  );
+}
 
 type EPayTypeOption = {
   name: string;
@@ -216,6 +253,7 @@ type SubscriptionSummaryProps = {
   periodUsed: number;
   periodPercent: number;
   billingDisplay: BillingDisplayOptions;
+  userCenter?: SubscriptionUserCenterRedirect | null;
   onOpenRedemptionDialog: () => void;
   onOpenTopUpDialog: () => void;
   onPricingDialogOpenChange: (open: boolean) => void;
@@ -260,6 +298,7 @@ export function SubscriptionSummary({
   periodUsed,
   periodPercent,
   billingDisplay,
+  userCenter = null,
   onOpenRedemptionDialog,
   onOpenTopUpDialog,
   onPricingDialogOpenChange,
@@ -318,12 +357,20 @@ export function SubscriptionSummary({
                   <Ticket className="size-3.5" />
                   {t("redemption.open")}
                 </Button>
-                <Button type="button" variant="outline" disabled={billingLoading || billingPlans.length === 0} onClick={() => onPricingDialogOpenChange(true)}>
-                  <Banknote className="size-3.5" />
-                  {t("currentSubscription.subscribe")}
-                </Button>
+                {userCenter ? (
+                  <Button type="button" variant="outline" onClick={userCenter.onOpen}>
+                    <ArrowUpRight className="size-3.5" />
+                    {userCenter.hasPaidPlan ? t("userCenter.manage") : t("userCenter.subscribe")}
+                  </Button>
+                ) : (
+                  <Button type="button" variant="outline" disabled={billingLoading || billingPlans.length === 0} onClick={() => onPricingDialogOpenChange(true)}>
+                    <Banknote className="size-3.5" />
+                    {t("currentSubscription.subscribe")}
+                  </Button>
+                )}
               </div>
             </div>
+            {userCenter ? <UserCenterPaymentPrompt redirect={userCenter} /> : null}
           </div>
 
           <SubscriptionEntitlementQueue
@@ -396,7 +443,7 @@ export function SubscriptionSummary({
             title={t("periodOverage.title")}
             value={t("periodOverage.balance", { value: formatAccountBalance(billingAccount?.balanceUSD ?? 0, billingDisplay) })}
             action={
-              topUpVisible ? (
+              userCenter ? <UserCenterTopUpButton redirect={userCenter} /> : topUpVisible ? (
                 <Button type="button" variant="outline" disabled={billingLoading || topUpLoading} onClick={onOpenTopUpDialog}>
                   <Banknote className="size-3.5" />
                   {t("usageBilling.topUp")}
@@ -418,7 +465,7 @@ export function SubscriptionSummary({
                     <Ticket className="size-3.5" />
                     {t("redemption.open")}
                   </Button>
-                  {topUpVisible ? (
+                  {userCenter ? <UserCenterTopUpButton redirect={userCenter} /> : topUpVisible ? (
                     <Button type="button" variant="outline" disabled={billingLoading || topUpLoading} onClick={onOpenTopUpDialog}>
                       <Banknote className="size-3.5" />
                       {t("usageBilling.topUp")}
@@ -427,6 +474,7 @@ export function SubscriptionSummary({
                 </div>
               }
             />
+            {userCenter ? <UserCenterPaymentPrompt redirect={userCenter} /> : null}
             <div className="grid grid-cols-2 gap-2 text-xs">
               <AccountMetricTile
                 label={t("usageBilling.balanceLabel")}

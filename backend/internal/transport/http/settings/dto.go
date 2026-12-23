@@ -60,6 +60,7 @@ type BrandingResponse struct {
 	Description           string `json:"description"`
 	LogoURL               string `json:"logoURL"`
 	UserCenterURL         string `json:"userCenterURL,omitempty"`
+	SubscriptionURL       string `json:"subscriptionURL"` // 空字符串表示服务器关闭跳转，客户端保留自带支付；字段缺失表示旧版服务器
 	ContactURL            string `json:"contactURL,omitempty"`
 	FaviconURL            string `json:"faviconURL"`
 	PWAIcon192URL         string `json:"pwaIcon192URL"`

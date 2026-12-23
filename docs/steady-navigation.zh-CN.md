@@ -11,17 +11,24 @@
 
 ```yaml
 branding:
-  user_center_url: https://ai.steadyllm.com/
+  user_center_url: https://my.steadyllm.com/
+  subscription_url: https://my.steadyllm.com/#/plan?category=chat
   contact_url: https://www.steadyllm.com/contact/
 ```
 
-对应环境变量（优先于 YAML）：`STEADY_PORTAL_URL`、`STEADY_CONTACT_URL`。两项均为公开的绝对 HTTP(S) URL，不得嵌入凭据；无效值回退到默认地址。修改配置后重启应用，刷新浏览器。部署新版本需要重新构建包含更新后前端的镜像。
+对应环境变量（优先于 YAML）：`STEADY_PORTAL_URL`、`STEADY_SUBSCRIPTION_URL`、`STEADY_CONTACT_URL`。三项均为公开的绝对 HTTP(S) URL，不得嵌入凭据；无效值回退到默认地址。
+
+## 订阅与支付
+
+用户中心负责售卖 Chat 套餐、收款和退款，付款后通过 [计费集成接口](STEADYAI_BILLING_INTEGRATION.md) 发放权益。`subscription_url` 非空时，「设置 → 订阅」里的订阅、续费、升级和充值按钮都改为打开该地址（网页端新标签页，桌面端系统浏览器），不再弹出 Chat 自带的 Stripe/易支付对话框；兑换码、订阅状态、额度和用量展示不变。打开后页面显示「已完成支付？刷新」按钮，窗口重新获得焦点或页面重新可见时也会刷新计费概览（30 秒内最多一次）。
+
+地址由服务器通过 `/api/v1/branding` 下发，桌面端改地址无需重新发版。设为 `off`（或 `none`、`disabled`）时，接口返回空字符串，订阅页恢复 Chat 自带的支付流程。修改配置后重启应用，刷新浏览器。部署新版本需要重新构建包含更新后前端的镜像。
 
 ## 测试
 
 ```sh
 make -C backend test-navigation
-node --experimental-strip-types --test apps/web/scripts/user-menu-links.test.mjs
+node --experimental-strip-types --test apps/web/scripts/user-menu-links.test.mjs apps/web/scripts/billing-refresh.test.mjs
 pnpm --filter @deeix/web check
 pnpm --filter @deeix/web build
 pnpm api:check

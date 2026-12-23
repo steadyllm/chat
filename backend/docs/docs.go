@@ -20268,6 +20268,7 @@ const docTemplate = `{
                 "pwaIcon512URL",
                 "pwaMaskableIcon512URL",
                 "shortName",
+                "subscriptionURL",
                 "title"
             ],
             "properties": {
@@ -20296,6 +20297,10 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "shortName": {
+                    "type": "string"
+                },
+                "subscriptionURL": {
+                    "description": "空字符串表示服务器关闭跳转，客户端保留自带支付；字段缺失表示旧版服务器",
                     "type": "string"
                 },
                 "title": {

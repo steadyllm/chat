@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { resolveUserMenuLink } from "../features/shell/model/user-menu-links.ts";
+// features/shell/model/user-menu-links.ts re-exports resolveUserMenuLink from this shared module.
+import { resolveSubscriptionLink, resolveUserMenuLink } from "../shared/config/branding-links.ts";
 import { SETTINGS_SECTIONS, resolveSettingsSectionFromPath } from "../features/settings/model/settings-sections.ts";
 
-const fallback = "https://ai.steadyllm.com/";
+const fallback = "https://my.steadyllm.com/";
+const subscriptionFallback = "https://my.steadyllm.com/#/plan?category=chat";
 
 test("user-menu destinations accept valid HTTP(S) links", () => {
   assert.equal(resolveUserMenuLink(" https://portal.example.com/account ", fallback), "https://portal.example.com/account");
@@ -16,6 +18,23 @@ test("unsafe or unavailable branding links fall back to the official destination
     assert.equal(resolveUserMenuLink(value, fallback), fallback);
   }
   assert.equal(resolveUserMenuLink("javascript:alert(1)", undefined), null);
+});
+
+test("subscription link keeps the hash route and query", () => {
+  assert.equal(resolveSubscriptionLink(" https://portal.example.com/#/plan?category=chat ", subscriptionFallback), "https://portal.example.com/#/plan?category=chat");
+  assert.equal(resolveSubscriptionLink(undefined, subscriptionFallback), subscriptionFallback);
+});
+
+test("an empty subscription link from the server disables the redirect", () => {
+  assert.equal(resolveSubscriptionLink("", subscriptionFallback), null);
+  assert.equal(resolveSubscriptionLink("   ", subscriptionFallback), null);
+});
+
+test("unsafe subscription links fall back to the built-in destination", () => {
+  for (const value of ["javascript:alert(1)", "//example.com/plan", "https://user:pass@example.com/", "https://example.com\\evil", "ftp://example.com/"]) {
+    assert.equal(resolveSubscriptionLink(value, subscriptionFallback), subscriptionFallback);
+  }
+  assert.equal(resolveSubscriptionLink("javascript:alert(1)", undefined), null);
 });
 
 test("about is not an available user settings section", () => {

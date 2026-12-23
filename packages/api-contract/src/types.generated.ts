@@ -587,6 +587,8 @@ export interface BrandingResponse {
   faviconURL: string;
   logoURL: string;
   shortName: string;
+  /** 空字符串表示服务器关闭跳转，客户端保留自带支付；字段缺失表示旧版服务器 */
+  subscriptionURL: string;
   title: string;
   userCenterURL?: string;
 }

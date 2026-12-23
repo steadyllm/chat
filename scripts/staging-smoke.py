@@ -60,7 +60,8 @@ def main():
     status, _, body = request("/api/v1/branding")
     branding = json.loads(body)["data"]
     assert status == 200, "branding API failed"
-    assert branding["userCenterURL"] == "https://ai.steadyllm.com/", "wrong user center"
+    assert branding["userCenterURL"] == "https://my.steadyllm.com/", "wrong user center"
+    assert branding["subscriptionURL"] == "https://my.steadyllm.com/#/plan?category=chat", "wrong subscription link"
     assert branding["contactURL"] == "https://www.steadyllm.com/contact/", "wrong contact link"
 
     for path in ("/settings/about", "/settings/about/", "/settings/about.html", "/settings/about/index.html"):

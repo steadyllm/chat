@@ -23,7 +23,8 @@ services:
       STORAGE_ROOT_DIR: /app/storage
       GEOIP_PROVIDER: none
       OTEL_ENABLED: "false"
-      STEADY_PORTAL_URL: https://ai.steadyllm.com/
+      STEADY_PORTAL_URL: https://my.steadyllm.com/
+      STEADY_SUBSCRIPTION_URL: https://my.steadyllm.com/#/plan?category=chat
       STEADY_CONTACT_URL: https://www.steadyllm.com/contact/
       TZ: UTC
     ports:

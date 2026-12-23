@@ -489,6 +489,16 @@
       "empty": "当前没有可用订阅方案",
       "subscribe": "订阅"
     },
+    "userCenter": {
+      "subscribe": "前往用户中心订阅",
+      "manage": "前往用户中心续费或升级",
+      "topUp": "前往用户中心充值",
+      "paidPrompt": "已在用户中心完成支付？刷新后即可看到最新的订阅和额度。",
+      "refresh": "刷新",
+      "refreshing": "刷新中",
+      "refreshed": "订阅状态已刷新",
+      "openFailed": "无法打开用户中心"
+    },
     "quota": {
       "week": "每周使用额度",
       "hours": "每 {hours} 小时使用额度",

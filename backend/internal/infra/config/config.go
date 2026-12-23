@@ -20,7 +20,8 @@ import (
 const (
 	defaultAppName                      = "DEEIX Chat"
 	defaultBrandTitle                   = "DEEIX Chat"
-	defaultUserCenterURL                = "https://ai.steadyllm.com/"
+	defaultUserCenterURL                = "https://my.steadyllm.com/"
+	defaultSubscriptionURL              = "https://my.steadyllm.com/#/plan?category=chat"
 	defaultContactURL                   = "https://www.steadyllm.com/contact/"
 	defaultBrandShortName               = "DEEIX"
 	defaultBrandDescription             = "DEEIX Chat is a multi-model AI conversation system."
@@ -269,6 +270,7 @@ type yamlConfig struct {
 		Description           string `yaml:"description"`
 		LogoURL               string `yaml:"logo_url"`
 		UserCenterURL         string `yaml:"user_center_url"`
+		SubscriptionURL       string `yaml:"subscription_url"`
 		ContactURL            string `yaml:"contact_url"`
 		FaviconURL            string `yaml:"favicon_url"`
 		PWAIcon192URL         string `yaml:"pwa_icon_192_url"`
@@ -379,6 +381,7 @@ type Config struct {
 	BrandDescription           string
 	BrandLogoURL               string
 	BrandUserCenterURL         string
+	BrandSubscriptionURL       string // 非空时订阅页的购买、续费、升级和充值入口跳转到用户中心；为空时保留 Chat 自带支付
 	BrandContactURL            string
 	BrandFaviconURL            string
 	BrandPWAIcon192URL         string
@@ -638,6 +641,7 @@ func Load() Config {
 		BrandDescription:             valueOrDefault(yc.Branding.Description, defaultBrandDescription),
 		BrandLogoURL:                 strings.TrimSpace(yc.Branding.LogoURL),
 		BrandUserCenterURL:           safeBrandLinkURL(envOrNonEmpty("STEADY_PORTAL_URL", yc.Branding.UserCenterURL, defaultUserCenterURL), defaultUserCenterURL),
+		BrandSubscriptionURL:         optionalBrandLinkURL(envOrNonEmpty("STEADY_SUBSCRIPTION_URL", yc.Branding.SubscriptionURL, defaultSubscriptionURL), defaultSubscriptionURL),
 		BrandContactURL:              safeBrandLinkURL(envOrNonEmpty("STEADY_CONTACT_URL", yc.Branding.ContactURL, defaultContactURL), defaultContactURL),
 		BrandFaviconURL:              valueOrDefault(yc.Branding.FaviconURL, defaultBrandFaviconURL),
 		BrandPWAIcon192URL:           valueOrDefault(yc.Branding.PWAIcon192URL, defaultBrandPWAIcon192URL),
@@ -1038,6 +1042,15 @@ func safeBrandLinkURL(raw, fallback string) string {
 		return fallback
 	}
 	return value
+}
+
+// optionalBrandLinkURL 与 safeBrandLinkURL 相同，但 off、none、disabled 表示关闭该链接并返回空字符串。
+func optionalBrandLinkURL(raw, fallback string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "off", "none", "disabled":
+		return ""
+	}
+	return safeBrandLinkURL(raw, fallback)
 }
 
 func valueOrDefault(value string, defaultValue string) string {
