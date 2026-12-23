@@ -56,14 +56,18 @@ func TestIsNativeClient(t *testing.T) {
 // 否则同源 XSS 就能把 HttpOnly cookie 升级为可外传的长期凭据。
 func TestIsNativeClientRejectsWebOrigins(t *testing.T) {
 	cases := map[string]bool{
-		"":                             true, // 原生 HTTP 客户端不发 Origin
-		"tauri://localhost":            true, // macOS / Linux webview
-		"http://tauri.localhost":       true, // Windows webview
-		"HTTP://TAURI.LOCALHOST/":      true,
-		"http://localhost:3000":        false, // 开发页面
-		"https://chat.example.com":     false, // 生产页面
-		"https://tauri.localhost.evil": false, // 主机名必须精确匹配
-		"https://evil.tauri.localhost": false,
+		"":                                 true, // 原生 HTTP 客户端不发 Origin
+		"tauri://localhost":                true, // macOS / Linux webview
+		"http://tauri.localhost":           true, // Windows webview
+		"HTTP://TAURI.LOCALHOST/":          true,
+		"capacitor://localhost":            true, // iOS webview（Capacitor）
+		"https://capacitor.localhost":      true, // Android webview（Capacitor）
+		"https://capacitor.localhost.evil": false,
+		"https://localhost":                false, // Capacitor 默认主机名不放行，必须用专用主机名
+		"http://localhost:3000":            false, // 开发页面
+		"https://chat.example.com":         false, // 生产页面
+		"https://tauri.localhost.evil":     false, // 主机名必须精确匹配
+		"https://evil.tauri.localhost":     false,
 	}
 	for origin, want := range cases {
 		c, _ := newTestContext(t, http.MethodPost, "", map[string]string{ClientPlatformHeader: "desktop", "Origin": origin})

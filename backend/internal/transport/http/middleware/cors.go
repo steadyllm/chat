@@ -8,15 +8,24 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// desktopWebviewOrigins 是官方桌面端（Tauri）webview 的 Origin：macOS/Linux 为 tauri://localhost，
-// Windows 为 http://tauri.localhost。它们是客户端内置常量，与部署方的网页域名无关，
-// 因此始终放行，避免运营方覆盖 CORS_ALLOW_ORIGIN 后桌面端无法连接远程服务器。
-// 浏览器页面无法伪造这两个 Origin（自定义 scheme / 仅解析到本机回环的 .localhost）。
-var desktopWebviewOrigins = []string{"tauri://localhost", "http://tauri.localhost"}
+// nativeWebviewOrigins 是官方客户端 webview 的 Origin：
+//   - 桌面端（Tauri）：macOS/Linux 为 tauri://localhost，Windows 为 http://tauri.localhost；
+//   - 移动端（Capacitor，apps/mobile）：iOS 为 capacitor://localhost，
+//     Android 为 https://capacitor.localhost（capacitor.config.ts 的 server.hostname）。
+//
+// 它们是客户端内置常量，与部署方的网页域名无关，因此始终放行，避免运营方覆盖
+// CORS_ALLOW_ORIGIN 后客户端无法连接远程服务器。浏览器页面无法伪造这些 Origin
+// （自定义 scheme / 仅解析到本机回环的 .localhost）。
+var nativeWebviewOrigins = []string{
+	"tauri://localhost",
+	"http://tauri.localhost",
+	"capacitor://localhost",
+	"https://capacitor.localhost",
+}
 
-// CORS 处理跨域请求，支持逗号分隔的 Origin allowlist；桌面端 webview Origin 总是被允许。
+// CORS 处理跨域请求，支持逗号分隔的 Origin allowlist；官方客户端 webview Origin 总是被允许。
 func CORS(allowOrigin string) gin.HandlerFunc {
-	allowedOrigins := append(parseAllowedOrigins(allowOrigin), desktopWebviewOrigins...)
+	allowedOrigins := append(parseAllowedOrigins(allowOrigin), nativeWebviewOrigins...)
 	return func(c *gin.Context) {
 		origin := strings.TrimRight(strings.TrimSpace(c.GetHeader("Origin")), "/")
 		allowedOrigin := matchAllowedOrigin(origin, allowedOrigins)
