@@ -490,10 +490,10 @@
       "subscribe": "订阅"
     },
     "userCenter": {
-      "subscribe": "前往用户中心订阅",
-      "manage": "前往用户中心续费或升级",
+      "subscribe": "订阅/续费",
+      "manage": "订阅/续费",
       "topUp": "前往用户中心充值",
-      "redeem": "前往用户中心兑换",
+      "redeem": "兑换码",
       "paidPrompt": "已在用户中心完成支付？刷新后即可看到最新的订阅和额度。",
       "refresh": "刷新",
       "refreshing": "刷新中",
