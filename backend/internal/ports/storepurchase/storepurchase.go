@@ -101,6 +101,17 @@ type GoogleNotification struct {
 	PackageName                string                            `json:"packageName"`
 	SubscriptionNotification   *GoogleSubscriptionNotification   `json:"subscriptionNotification"`
 	OneTimeProductNotification *GoogleOneTimeProductNotification `json:"oneTimeProductNotification"`
+	VoidedPurchaseNotification *GoogleVoidedPurchaseNotification `json:"voidedPurchaseNotification"`
+}
+
+// GoogleVoidedPurchaseNotification reports a refunded, charged-back or canceled purchase.
+type GoogleVoidedPurchaseNotification struct {
+	PurchaseToken string `json:"purchaseToken"`
+	OrderID       string `json:"orderId"`
+	// ProductType is 1 for a subscription, 2 for a one-time product.
+	ProductType int `json:"productType"`
+	// RefundType is 1 for a full refund, 2 for a partial (quantity) refund.
+	RefundType int `json:"refundType"`
 }
 
 // GoogleSubscriptionNotification names a subscription purchase that changed.

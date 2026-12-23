@@ -105,6 +105,12 @@ export async function purchaseStoreProduct(product: StoreProduct, accountToken: 
   const store = currentAppStore();
   if (!store) throw new Error("in-app purchases are not available in this build");
   const { NativePurchases, PURCHASE_TYPE } = await plugin();
+  // On Google Play a different plan must replace the running subscription, or
+  // the user ends up paying for both. The unused time of the old plan is
+  // credited to the new one (WITH_TIME_PRORATION); the server takes the old
+  // plan's remaining time back when it sees the linked purchase. iOS handles
+  // this itself within the subscription group.
+  const replacing = store === "google" && product.kind === "subscription" ? await runningGoogleSubscription(product.productId) : null;
   let transaction: NativeTransaction;
   try {
     transaction = await NativePurchases.purchaseProduct({
@@ -114,6 +120,9 @@ export async function purchaseStoreProduct(product: StoreProduct, accountToken: 
       appAccountToken: accountToken,
       // The backend grants first and then finishes (Google) or tells us to (Apple).
       autoAcknowledgePurchases: false,
+      ...(replacing
+        ? { oldPurchaseToken: replacing.purchaseToken, oldProductIdentifier: replacing.productId, replacementMode: "WITH_TIME_PRORATION" as const }
+        : {}),
     });
   } catch (error) {
     if (isCancellation(error)) throw new StorePurchaseCancelledError();
@@ -121,6 +130,23 @@ export async function purchaseStoreProduct(product: StoreProduct, accountToken: 
   }
   if (store === "google" && transaction.purchaseState !== undefined && transaction.purchaseState !== "1") return null;
   return toProof(store, transaction);
+}
+
+/** The device's running Google Play subscription to another product, if any. */
+async function runningGoogleSubscription(productId: string): Promise<{ productId: string; purchaseToken: string } | null> {
+  const { NativePurchases, PURCHASE_TYPE } = await plugin();
+  try {
+    const { supported } = await NativePurchases.isSubscriptionReplacementSupported();
+    if (!supported) return null;
+  } catch {
+    // Native builds before the replacement API: buy as a new subscription.
+    return null;
+  }
+  const { purchases } = await NativePurchases.getPurchases({ productType: PURCHASE_TYPE.SUBS });
+  const running = purchases.find((purchase) =>
+    purchase.productIdentifier !== productId && purchase.purchaseState === "1" && purchase.isActive !== false && purchase.purchaseToken,
+  );
+  return running?.purchaseToken ? { productId: running.productIdentifier, purchaseToken: running.purchaseToken } : null;
 }
 
 /**

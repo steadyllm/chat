@@ -83,6 +83,7 @@ func externalReceipt(row models.ExternalBillingOrder) *domain.ExternalOrderRecei
 			ExternalOrderNo: row.ExternalOrderNo, Kind: row.Kind, UserID: row.UserID,
 			PriceID: row.PriceID, Cycles: row.Cycles, DurationDays: row.DurationDays, CreditNanousd: row.CreditNanousd,
 			IdentityProvider: row.IdentityProvider, IdentitySubject: row.IdentitySubject,
+			SourceKey: row.SourceKey,
 		},
 		Status: "fulfilled", PlanID: row.PlanID, SubscriptionID: row.SubscriptionID,
 		GrantedDurationSeconds: row.GrantedDurationSeconds,
@@ -104,6 +105,7 @@ func (r *Repo) FulfillExternalOrder(ctx context.Context, input domain.ExternalOr
 			ExternalOrderNo: input.ExternalOrderNo, Kind: input.Kind, UserID: input.UserID,
 			PriceID: input.PriceID, Cycles: input.Cycles, DurationDays: input.DurationDays, CreditNanousd: input.CreditNanousd,
 			IdentityProvider: input.IdentityProvider, IdentitySubject: input.IdentitySubject,
+			SourceKey:   input.SourceKey,
 			FulfilledAt: time.Now().UTC(),
 		}
 		claim := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "external_order_no"}}, DoNothing: true}).Create(&row)

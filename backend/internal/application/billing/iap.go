@@ -109,6 +109,8 @@ type googlePurchaseClient interface {
 
 type iapFulfiller interface {
 	Fulfill(ctx context.Context, input domain.ExternalOrderInput) (*domain.ExternalOrderReceipt, error)
+	RevokeOrder(ctx context.Context, orderNo string) (*domain.ExternalOrderRevocation, error)
+	SupersedeOrders(ctx context.Context, sourceKey string, keepPriceID uint, exceptOrderNo string) ([]domain.ExternalOrderRevocation, error)
 }
 
 // IAPConfig configures IAPService.
@@ -249,6 +251,9 @@ const (
 	IAPStatusFulfilled = "fulfilled"
 	// IAPStatusSkipped: valid but nothing to grant (expired period, refunded, pending, family sharing).
 	IAPStatusSkipped = "skipped"
+	// IAPStatusRevoked: a store notification reported a refund or revocation and
+	// what the purchase still had left was taken back (notifications only).
+	IAPStatusRevoked = "revoked"
 )
 
 // allowsTestPurchase reports whether a sandbox or test purchase may be granted to userID.
@@ -275,8 +280,8 @@ func (s *IAPService) periodDays(start time.Time, end time.Time) int {
 
 // grant records one store transaction as an external order. periodDays is the
 // subscription length to grant (ignored for top-ups); quantity multiplies a top-up.
-func (s *IAPService) grant(ctx context.Context, store string, orderNo string, userID uint, product IAPProduct, periodDays int, quantity int) (*IAPResult, error) {
-	input := domain.ExternalOrderInput{ExternalOrderNo: orderNo, Kind: product.Kind, UserID: userID}
+func (s *IAPService) grant(ctx context.Context, store string, orderNo string, sourceKey string, userID uint, product IAPProduct, periodDays int, quantity int) (*IAPResult, error) {
+	input := domain.ExternalOrderInput{ExternalOrderNo: orderNo, Kind: product.Kind, UserID: userID, SourceKey: sourceKey}
 	if product.Kind == domain.ExternalOrderSubscription {
 		input.PriceID = product.PriceID
 		input.DurationDays = periodDays
@@ -297,6 +302,35 @@ func (s *IAPService) grant(ctx context.Context, store string, orderNo string, us
 		return nil, err
 	}
 	return &IAPResult{Store: store, ProductID: product.ProductID, ExternalOrderNo: orderNo, Status: IAPStatusFulfilled, Receipt: receipt}, nil
+}
+
+// revoke takes back what orderNo still has left. An order that was never
+// granted (refunded before it reached Chat, family sharing) is not an error.
+func (s *IAPService) revoke(ctx context.Context, store string, productID string, orderNo string) (*IAPResult, error) {
+	if _, err := s.fulfiller.RevokeOrder(ctx, orderNo); err != nil && !errors.Is(err, ErrIntegrationNotFound) {
+		return nil, err
+	}
+	return &IAPResult{Store: store, ProductID: productID, ExternalOrderNo: orderNo, Status: IAPStatusRevoked}, nil
+}
+
+func appleOrderNo(transaction *storepurchase.AppleTransaction) string {
+	if transaction.Environment == "Sandbox" {
+		return "apple-sandbox:" + transaction.TransactionID
+	}
+	return "apple:" + transaction.TransactionID
+}
+
+// appleSourceKey groups every transaction of one App Store subscription,
+// renewals and plan changes within its subscription group alike.
+func appleSourceKey(transaction *storepurchase.AppleTransaction) string {
+	original := transaction.OriginalTransactionID
+	if original == "" {
+		original = transaction.TransactionID
+	}
+	if transaction.Environment == "Sandbox" {
+		return "apple-sandbox-original:" + original
+	}
+	return "apple-original:" + original
 }
 
 // ApplyAppleTransaction verifies a StoreKit 2 signed transaction and grants it.
@@ -338,12 +372,16 @@ func (s *IAPService) applyApple(ctx context.Context, transaction *storepurchase.
 	if transaction.Environment == "Sandbox" && !s.allowsTestPurchase(s.cfg.AllowAppleSandbox, userID) {
 		return nil, ErrIAPInvalidPurchase
 	}
-	orderNo := "apple:" + transaction.TransactionID
-	if transaction.Environment == "Sandbox" {
-		orderNo = "apple-sandbox:" + transaction.TransactionID
-	}
+	orderNo := appleOrderNo(transaction)
 	skipped := &IAPResult{Store: IAPStoreApple, ProductID: product.ProductID, ExternalOrderNo: orderNo, Status: IAPStatusSkipped}
-	if transaction.RevocationDate > 0 || transaction.InAppOwnershipType == "FAMILY_SHARED" {
+	if transaction.InAppOwnershipType == "FAMILY_SHARED" {
+		return skipped, nil
+	}
+	if transaction.RevocationDate > 0 {
+		// Refunded or revoked: take back what it still has, if it was ever granted.
+		if _, err := s.revoke(ctx, IAPStoreApple, product.ProductID, orderNo); err != nil {
+			return nil, err
+		}
 		return skipped, nil
 	}
 	days := 0
@@ -355,19 +393,42 @@ func (s *IAPService) applyApple(ctx context.Context, transaction *storepurchase.
 		}
 		days = s.periodDays(time.UnixMilli(transaction.PurchaseDate), time.UnixMilli(transaction.ExpiresDate))
 	}
-	return s.grant(ctx, IAPStoreApple, orderNo, userID, product, days, transaction.Quantity)
+	result, err := s.grant(ctx, IAPStoreApple, orderNo, appleSourceKey(transaction), userID, product, days, transaction.Quantity)
+	if err != nil || product.Kind != domain.ExternalOrderSubscription {
+		return result, err
+	}
+	// A plan change within the subscription group: Apple refunds (upgrade) or
+	// has used up (downgrade, crossgrade at renewal) the old plan's time, so the
+	// old plan's orders give back what they have left.
+	if _, err = s.fulfiller.SupersedeOrders(ctx, appleSourceKey(transaction), product.PriceID, orderNo); err != nil {
+		return nil, err
+	}
+	return result, nil
 }
 
 // App Store Server Notification types that report a paid period or purchase.
+// DID_CHANGE_RENEWAL_PREF reports one only with subtype UPGRADE, which starts
+// the new plan at once (see appleGrantsNotification).
 var appleGrantingNotifications = map[string]bool{
 	"SUBSCRIBED":      true,
 	"DID_RENEW":       true,
 	"ONE_TIME_CHARGE": true,
 }
 
-// ApplyAppleNotification handles an App Store Server Notification V2. Types that
-// do not report a payment (refunds, expirations, preference changes) are
-// acknowledged without a grant; Chat has no automatic revocation.
+// App Store Server Notification types that take a purchase back.
+var appleRevokingNotifications = map[string]bool{
+	"REFUND": true,
+	"REVOKE": true,
+}
+
+func appleGrantsNotification(notification *storepurchase.AppleNotification) bool {
+	return appleGrantingNotifications[notification.NotificationType] ||
+		(notification.NotificationType == "DID_CHANGE_RENEWAL_PREF" && notification.Subtype == "UPGRADE")
+}
+
+// ApplyAppleNotification handles an App Store Server Notification V2. Payments
+// are granted, refunds and revocations take back what the purchase has left,
+// and other types (expirations, preference changes) are acknowledged only.
 func (s *IAPService) ApplyAppleNotification(ctx context.Context, signedPayload string) (*storepurchase.AppleNotification, *IAPResult, error) {
 	if s == nil || s.cfg.Apple == nil || s.cfg.AppleBundleID == "" {
 		return nil, nil, ErrIAPUnavailable
@@ -379,12 +440,20 @@ func (s *IAPService) ApplyAppleNotification(ctx context.Context, signedPayload s
 	if notification.Data.BundleID != s.cfg.AppleBundleID {
 		return notification, nil, ErrIAPInvalidPurchase
 	}
-	if !appleGrantingNotifications[notification.NotificationType] || notification.Data.SignedTransactionInfo == "" {
+	grants, revokes := appleGrantsNotification(notification), appleRevokingNotifications[notification.NotificationType]
+	if (!grants && !revokes) || notification.Data.SignedTransactionInfo == "" {
 		return notification, nil, nil
 	}
 	transaction, err := s.cfg.Apple.VerifyTransaction(notification.Data.SignedTransactionInfo)
 	if err != nil {
 		return notification, nil, ErrIAPInvalidPurchase
+	}
+	if revokes {
+		if transaction.BundleID != s.cfg.AppleBundleID {
+			return notification, nil, ErrIAPInvalidPurchase
+		}
+		result, revokeErr := s.revoke(ctx, IAPStoreApple, transaction.ProductID, appleOrderNo(transaction))
+		return notification, result, revokeErr
 	}
 	result, err := s.applyApple(ctx, transaction, 0)
 	return notification, result, err
@@ -476,9 +545,16 @@ func (s *IAPService) applyGoogleSubscription(ctx context.Context, product IAPPro
 	}
 	// The period's start is not reported per order; counting from now grants
 	// what is left of the paid period, which is all of it for a fresh charge.
-	result, err := s.grant(ctx, IAPStoreGoogle, orderNo, userID, product, s.periodDays(s.cfg.Now(), expiry), 1)
+	result, err := s.grant(ctx, IAPStoreGoogle, orderNo, googleSourceKey(purchaseToken), userID, product, s.periodDays(s.cfg.Now(), expiry), 1)
 	if err != nil {
 		return nil, err
+	}
+	// A plan change (or resubscribe) replaces the linked purchase: Google
+	// credits its unused time to this one, so its orders give that time back.
+	if subscription.LinkedPurchaseToken != "" {
+		if _, err = s.fulfiller.SupersedeOrders(ctx, googleSourceKey(subscription.LinkedPurchaseToken), 0, ""); err != nil {
+			return nil, err
+		}
 	}
 	// Acknowledge only after the grant: an unacknowledged purchase is refunded
 	// by Google after three days, which is the right outcome if granting failed.
@@ -513,7 +589,7 @@ func (s *IAPService) applyGoogleProduct(ctx context.Context, product IAPProduct,
 	if purchase.PurchaseState != 0 {
 		return &IAPResult{Store: IAPStoreGoogle, ProductID: product.ProductID, ExternalOrderNo: orderNo, Status: IAPStatusSkipped}, nil
 	}
-	result, err := s.grant(ctx, IAPStoreGoogle, orderNo, userID, product, 0, purchase.Quantity)
+	result, err := s.grant(ctx, IAPStoreGoogle, orderNo, googleSourceKey(purchaseToken), userID, product, 0, purchase.Quantity)
 	if err != nil {
 		return nil, err
 	}
@@ -526,6 +602,14 @@ func (s *IAPService) applyGoogleProduct(ctx context.Context, product IAPProduct,
 	}
 	return result, nil
 }
+
+// googleSourceKey groups the orders of one Google Play purchase token.
+func googleSourceKey(purchaseToken string) string {
+	return "google-purchase:" + shortHash(purchaseToken)
+}
+
+// googleSubscriptionRevoked is SUBSCRIPTION_REVOKED: refunded and ended at once.
+const googleSubscriptionRevoked = 12
 
 // Google Play real-time developer notification types for subscriptions that
 // report a paid period (RECOVERED, RENEWED, PURCHASED, RESTARTED).
@@ -545,8 +629,22 @@ func (s *IAPService) ApplyGoogleNotification(ctx context.Context, notification G
 		return nil, ErrIAPInvalidPurchase
 	}
 	switch {
+	case notification.VoidedPurchaseNotification != nil:
+		// Refunded, charged back or canceled: the order id names the charge.
+		event := notification.VoidedPurchaseNotification
+		orderNo := "google-token:" + shortHash(event.PurchaseToken)
+		if strings.TrimSpace(event.OrderID) != "" {
+			orderNo = "google:" + strings.TrimSpace(event.OrderID)
+		}
+		if !domain.ValidExternalOrderNo(orderNo) {
+			return nil, ErrIAPInvalidPurchase
+		}
+		return s.revoke(ctx, IAPStoreGoogle, "", orderNo)
 	case notification.SubscriptionNotification != nil:
 		event := notification.SubscriptionNotification
+		if event.NotificationType == googleSubscriptionRevoked {
+			return s.revokeGoogleSubscription(ctx, event.SubscriptionID, event.PurchaseToken)
+		}
 		if !googleGrantingSubscriptionNotifications[event.NotificationType] {
 			return nil, nil
 		}
@@ -566,4 +664,21 @@ func (s *IAPService) ApplyGoogleNotification(ctx context.Context, notification G
 func shortHash(value string) string {
 	sum := sha256.Sum256([]byte(value))
 	return hex.EncodeToString(sum[:16])
+}
+
+// revokeGoogleSubscription takes back the latest period of a revoked
+// subscription. Its state is read back from Google, as for grants.
+func (s *IAPService) revokeGoogleSubscription(ctx context.Context, productID string, purchaseToken string) (*IAPResult, error) {
+	subscription, err := s.cfg.Google.Subscription(ctx, strings.TrimSpace(purchaseToken))
+	if err != nil {
+		if errors.Is(err, storepurchase.ErrGoogleNotFound) {
+			return nil, ErrIAPInvalidPurchase
+		}
+		return nil, err
+	}
+	orderNo := "google-token:" + shortHash(purchaseToken)
+	if subscription.LatestOrderID != "" {
+		orderNo = "google:" + subscription.LatestOrderID
+	}
+	return s.revoke(ctx, IAPStoreGoogle, productID, orderNo)
 }

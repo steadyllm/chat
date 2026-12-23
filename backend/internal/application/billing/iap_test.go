@@ -65,8 +65,30 @@ func (f *fakeGoogle) ConsumeProduct(_ context.Context, _ string, token string) e
 }
 
 type fakeFulfiller struct {
-	orders map[string]domain.ExternalOrderInput
-	err    error
+	orders     map[string]domain.ExternalOrderInput
+	revoked    []string
+	superseded []string
+	err        error
+}
+
+func (f *fakeFulfiller) RevokeOrder(_ context.Context, orderNo string) (*domain.ExternalOrderRevocation, error) {
+	if _, ok := f.orders[orderNo]; !ok {
+		return nil, ErrIntegrationNotFound
+	}
+	f.revoked = append(f.revoked, orderNo)
+	return &domain.ExternalOrderRevocation{ExternalOrderNo: orderNo}, nil
+}
+
+func (f *fakeFulfiller) SupersedeOrders(_ context.Context, sourceKey string, keepPriceID uint, exceptOrderNo string) ([]domain.ExternalOrderRevocation, error) {
+	var result []domain.ExternalOrderRevocation
+	for orderNo, order := range f.orders {
+		if order.SourceKey == sourceKey && orderNo != exceptOrderNo && order.Kind == domain.ExternalOrderSubscription &&
+			(keepPriceID == 0 || order.PriceID != keepPriceID) {
+			f.superseded = append(f.superseded, orderNo)
+			result = append(result, domain.ExternalOrderRevocation{ExternalOrderNo: orderNo})
+		}
+	}
+	return result, nil
 }
 
 func (f *fakeFulfiller) Fulfill(_ context.Context, input domain.ExternalOrderInput) (*domain.ExternalOrderReceipt, error) {
@@ -270,8 +292,8 @@ func TestApplyAppleNotification(t *testing.T) {
 	if _, result, err := service.ApplyAppleNotification(context.Background(), "renew"); err != nil || result == nil || fulfiller.orders["apple:2000000099"].UserID != 9 {
 		t.Fatalf("renewal: %+v %v %v", result, err, fulfiller.orders)
 	}
-	if _, result, err := service.ApplyAppleNotification(context.Background(), "refund"); err != nil || result != nil {
-		t.Fatalf("refund should be acknowledged without a grant: %+v %v", result, err)
+	if _, result, err := service.ApplyAppleNotification(context.Background(), "refund"); err != nil || result.Status != IAPStatusRevoked || len(fulfiller.revoked) != 1 {
+		t.Fatalf("refund should take the renewal back: %+v %v %v", result, err, fulfiller.revoked)
 	}
 	if _, _, err := service.ApplyAppleNotification(context.Background(), "other"); !errors.Is(err, ErrIAPInvalidPurchase) {
 		t.Fatalf("other bundle: %v", err)
@@ -462,5 +484,93 @@ func TestPurchasesWithoutAccountTokenAreClaimedFromTheDevice(t *testing.T) {
 	google.subscriptions["promo"] = promo
 	if result, err := service.ApplyGooglePurchase(context.Background(), "pro.month", "promo", 8); err != nil || fulfiller.orders[result.ExternalOrderNo].UserID != 8 {
 		t.Fatalf("google claim: %+v %v", result, err)
+	}
+}
+
+func TestAppleRefundsAndUpgradesTakeTimeBack(t *testing.T) {
+	service, apple, _, fulfiller := newTestIAP(t)
+	apple.transactions["pro"] = service.testAppleTransaction(7, func(tx *storeiap.AppleTransaction) {
+		tx.TransactionID, tx.OriginalTransactionID = "100", "100"
+	})
+	apple.transactions["max"] = service.testAppleTransaction(7, func(tx *storeiap.AppleTransaction) {
+		tx.TransactionID, tx.OriginalTransactionID, tx.ProductID = "101", "100", "pro.year"
+	})
+	if _, err := service.ApplyAppleTransaction(context.Background(), "pro", 7); err != nil {
+		t.Fatal(err)
+	}
+	if fulfiller.orders["apple:100"].SourceKey != "apple-original:100" || len(fulfiller.superseded) != 0 {
+		t.Fatalf("first grant: %+v %v", fulfiller.orders, fulfiller.superseded)
+	}
+	// Upgrading within the group, reported by DID_CHANGE_RENEWAL_PREF/UPGRADE.
+	upgrade := &storeiap.AppleNotification{NotificationType: "DID_CHANGE_RENEWAL_PREF", Subtype: "UPGRADE"}
+	upgrade.Data.BundleID, upgrade.Data.SignedTransactionInfo = "com.example.app", "max"
+	apple.notifications["upgrade"] = upgrade
+	if _, result, err := service.ApplyAppleNotification(context.Background(), "upgrade"); err != nil || result == nil || result.Status != IAPStatusFulfilled {
+		t.Fatalf("upgrade: %+v %v", result, err)
+	}
+	if len(fulfiller.superseded) != 1 || fulfiller.superseded[0] != "apple:100" {
+		t.Fatalf("superseded %v", fulfiller.superseded)
+	}
+	// A downgrade preference change grants nothing yet.
+	downgrade := &storeiap.AppleNotification{NotificationType: "DID_CHANGE_RENEWAL_PREF", Subtype: "DOWNGRADE"}
+	downgrade.Data.BundleID, downgrade.Data.SignedTransactionInfo = "com.example.app", "pro"
+	apple.notifications["downgrade"] = downgrade
+	if _, result, err := service.ApplyAppleNotification(context.Background(), "downgrade"); err != nil || result != nil {
+		t.Fatalf("downgrade: %+v %v", result, err)
+	}
+	// A refund takes the refunded transaction back.
+	refund := &storeiap.AppleNotification{NotificationType: "REFUND"}
+	refund.Data.BundleID, refund.Data.SignedTransactionInfo = "com.example.app", "max"
+	apple.notifications["refund"] = refund
+	if _, result, err := service.ApplyAppleNotification(context.Background(), "refund"); err != nil || result.Status != IAPStatusRevoked {
+		t.Fatalf("refund: %+v %v", result, err)
+	}
+	if len(fulfiller.revoked) != 1 || fulfiller.revoked[0] != "apple:101" {
+		t.Fatalf("revoked %v", fulfiller.revoked)
+	}
+	// A refund of something never granted is acknowledged.
+	apple.transactions["unknown"] = service.testAppleTransaction(7, func(tx *storeiap.AppleTransaction) { tx.TransactionID = "999" })
+	refund.Data.SignedTransactionInfo = "unknown"
+	if _, _, err := service.ApplyAppleNotification(context.Background(), "refund"); err != nil {
+		t.Fatalf("refund of an unknown purchase: %v", err)
+	}
+	// A device reporting a revoked transaction takes it back too, and is told to finish it.
+	apple.transactions["revoked"] = service.testAppleTransaction(7, func(tx *storeiap.AppleTransaction) {
+		tx.TransactionID, tx.RevocationDate = "100", testIAPNow.UnixMilli()
+	})
+	if result, err := service.ApplyAppleTransaction(context.Background(), "revoked", 7); err != nil || result.Status != IAPStatusSkipped {
+		t.Fatalf("revoked on device: %+v %v", result, err)
+	}
+	if len(fulfiller.revoked) != 2 || fulfiller.revoked[1] != "apple:100" {
+		t.Fatalf("revoked %v", fulfiller.revoked)
+	}
+}
+
+func TestGoogleRefundsAndPlanChangesTakeTimeBack(t *testing.T) {
+	service, _, google, fulfiller := newTestIAP(t)
+	google.subscriptions["old"] = testGoogleSubscription(service, 7, storeiap.GoogleSubscriptionActive, testIAPNow.Add(20*24*time.Hour))
+	if _, err := service.ApplyGooglePurchase(context.Background(), "pro.month", "old", 7); err != nil {
+		t.Fatal(err)
+	}
+	changed := testGoogleSubscription(service, 7, storeiap.GoogleSubscriptionActive, testIAPNow.Add(40*24*time.Hour))
+	changed.LatestOrderID, changed.LinkedPurchaseToken = "GPA.new", "old"
+	changed.LineItems[0].ProductID = "pro.year"
+	google.subscriptions["new"] = changed
+	if _, err := service.ApplyGooglePurchase(context.Background(), "pro.year", "new", 7); err != nil {
+		t.Fatal(err)
+	}
+	if len(fulfiller.superseded) != 1 || fulfiller.superseded[0] != "google:GPA.1111-2222-3333-44444" {
+		t.Fatalf("superseded %v", fulfiller.superseded)
+	}
+	voided := GoogleNotification{PackageName: "com.example.app", VoidedPurchaseNotification: &storeiap.GoogleVoidedPurchaseNotification{PurchaseToken: "new", OrderID: "GPA.new", ProductType: 1, RefundType: 1}}
+	if result, err := service.ApplyGoogleNotification(context.Background(), voided); err != nil || result.Status != IAPStatusRevoked {
+		t.Fatalf("voided: %+v %v", result, err)
+	}
+	revokedSub := GoogleNotification{PackageName: "com.example.app", SubscriptionNotification: &storeiap.GoogleSubscriptionNotification{NotificationType: 12, PurchaseToken: "old", SubscriptionID: "pro.month"}}
+	if result, err := service.ApplyGoogleNotification(context.Background(), revokedSub); err != nil || result.Status != IAPStatusRevoked {
+		t.Fatalf("revoked: %+v %v", result, err)
+	}
+	if len(fulfiller.revoked) != 2 || fulfiller.revoked[0] != "google:GPA.new" || fulfiller.revoked[1] != "google:GPA.1111-2222-3333-44444" {
+		t.Fatalf("revoked %v", fulfiller.revoked)
 	}
 }

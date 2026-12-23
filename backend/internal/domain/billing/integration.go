@@ -27,10 +27,25 @@ type ExternalOrderInput struct {
 	CreditNanousd    int64
 	IdentityProvider string
 	IdentitySubject  string
+	// SourceKey groups orders that come from one purchase in an outside store
+	// (an App Store subscription's original transaction, a Google Play purchase
+	// token), so a later plan change can take back what the old plan has left.
+	SourceKey string
+}
+
+// ExternalOrderRevocation records what revoking an external order took back.
+type ExternalOrderRevocation struct {
+	ExternalOrderNo        string
+	UserID                 uint
+	RevokedAt              time.Time
+	RevokedDurationSeconds int64
+	RevokedCreditNanousd   int64
+	// AlreadyRevoked is true when an earlier call revoked the order; nothing changed.
+	AlreadyRevoked bool
 }
 
 func (i ExternalOrderInput) Valid() bool {
-	if !ValidExternalOrderNo(i.ExternalOrderNo) || i.UserID == 0 {
+	if !ValidExternalOrderNo(i.ExternalOrderNo) || i.UserID == 0 || len(i.SourceKey) > 128 {
 		return false
 	}
 	if (i.IdentityProvider == "") != (i.IdentitySubject == "") || len(i.IdentityProvider) > 64 || len(i.IdentitySubject) > 255 {

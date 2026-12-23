@@ -33,6 +33,12 @@ func (s *integrationRepoStub) GetExternalOrder(context.Context, string) (*domain
 func (s *integrationRepoStub) UpdateExternalSubscriptionExpiry(context.Context, domain.ExternalSubscriptionExpiryChange) error {
 	return repository.ErrNotFound
 }
+func (s *integrationRepoStub) RevokeExternalOrder(context.Context, string) (*domain.ExternalOrderRevocation, error) {
+	return nil, repository.ErrNotFound
+}
+func (s *integrationRepoStub) SupersedeExternalOrders(context.Context, string, uint, string) ([]domain.ExternalOrderRevocation, error) {
+	return nil, nil
+}
 func (s *integrationRepoStub) FulfillExternalOrder(_ context.Context, input domain.ExternalOrderInput) (*domain.ExternalOrderReceipt, error) {
 	s.calls++
 	if input.ExternalOrderNo == "conflict" {
