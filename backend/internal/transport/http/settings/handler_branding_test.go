@@ -19,6 +19,7 @@ func TestGetBrandingReturnsRuntimeConfig(t *testing.T) {
 		BrandDescription:           "Example description",
 		BrandLogoURL:               "https://cdn.example.com/logo.svg",
 		BrandUserCenterURL:         "https://portal.example.com/account",
+		BrandSubscriptionURL:       "https://portal.example.com/#/plan?category=chat",
 		BrandContactURL:            "https://support.example.com/contact",
 		BrandFaviconURL:            "https://cdn.example.com/favicon.ico",
 		BrandPWAIcon192URL:         "https://cdn.example.com/icon-192.png",
@@ -47,6 +48,30 @@ func TestGetBrandingReturnsRuntimeConfig(t *testing.T) {
 	if body.Data.Title != "Example Chat" || body.Data.LogoURL != "https://cdn.example.com/logo.svg" ||
 		body.Data.UserCenterURL != "https://portal.example.com/account" || body.Data.ContactURL != "https://support.example.com/contact" {
 		t.Fatalf("unexpected branding response: %+v", body.Data)
+	}
+	if body.Data.SubscriptionURL != "https://portal.example.com/#/plan?category=chat" {
+		t.Fatalf("unexpected subscription URL: %q", body.Data.SubscriptionURL)
+	}
+}
+
+func TestGetBrandingKeepsEmptySubscriptionURL(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	handler := &Handler{runtime: config.NewRuntime(config.Config{BrandTitle: "Example Chat"})}
+	router := gin.New()
+	router.GET("/branding", handler.GetBranding)
+
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/branding", nil))
+
+	var body struct {
+		Data map[string]any `json:"data"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	value, ok := body.Data["subscriptionURL"]
+	if !ok || value != "" {
+		t.Fatalf("disabled subscription URL must be sent as an empty string, got %#v (present=%v)", value, ok)
 	}
 }
 

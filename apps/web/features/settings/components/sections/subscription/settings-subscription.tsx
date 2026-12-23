@@ -9,6 +9,7 @@ import { Separator } from "@/components/ui/separator";
 import { type PaymentProvider, useSettingsBillingActions } from "@/features/settings/hooks/use-settings-billing-actions";
 import { useSettingsBillingOverview } from "@/features/settings/hooks/use-settings-billing-overview";
 import { useSettingsBillingUsageLog } from "@/features/settings/hooks/use-settings-billing-usage-log";
+import { useSettingsSubscriptionRedirect } from "@/features/settings/hooks/use-settings-subscription-redirect";
 import {
   formatAccountBalance,
   isFreePlan,
@@ -19,6 +20,9 @@ import {
 import { useAppLocale } from "@/i18n/app-i18n-provider";
 import type { BillingMode, BillingPlanDTO, BillingPlanPriceDTO } from "@/shared/api/billing-types";
 import { useAuthSession } from "@/shared/auth/auth-session-context";
+import { DEFAULT_BRANDING } from "@/shared/config/branding";
+import { resolveSubscriptionLink } from "@/shared/config/branding-links";
+import { useBranding } from "@/shared/config/branding-provider";
 import { SettingsPage, SettingsSectionHeader } from "@/shared/components/settings-layout";
 import { type BillingDisplayOptions, normalizeBillingDisplayCurrency } from "@/entities/billing";
 import { SubscriptionActivityHeatmapSkeleton } from "./subscription-activity-heatmap-skeleton";
@@ -80,6 +84,11 @@ export function SettingsSubscription() {
     billingLoading,
   } = useSettingsBillingOverview(accessToken, user);
   const usageLog = useSettingsBillingUsageLog(accessToken);
+  // When the server names a subscription link, the user center takes every payment;
+  // Chat's own checkout dialogs below stay for servers that turn the link off.
+  const branding = useBranding();
+  const subscriptionURL = resolveSubscriptionLink(branding.subscriptionURL, DEFAULT_BRANDING.subscriptionURL);
+  const subscriptionRedirect = useSettingsSubscriptionRedirect({ accessToken, subscriptionURL, onOverviewChange: setBillingOverview });
   const {
     checkoutPriceID,
     topUpLoading,
@@ -296,6 +305,13 @@ export function SettingsSubscription() {
         periodUsed={periodUsed}
         periodPercent={periodPercent}
         billingDisplay={billingDisplay}
+        userCenter={subscriptionURL ? {
+          hasPaidPlan: protectedPaidPlanRank > 0,
+          awaitingPayment: subscriptionRedirect.awaitingPayment,
+          refreshing: subscriptionRedirect.refreshing,
+          onOpen: subscriptionRedirect.open,
+          onRefresh: subscriptionRedirect.refresh,
+        } : null}
         onOpenRedemptionDialog={() => setRedemptionDialogOpen(true)}
         onOpenTopUpDialog={() => setTopUpDialogOpen(true)}
         onPricingDialogOpenChange={setPricingDialogOpen}

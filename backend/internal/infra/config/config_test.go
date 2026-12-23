@@ -325,6 +325,7 @@ branding:
   description: Example description
   logo_url: https://cdn.example.com/logo.svg
   user_center_url: https://portal.example.com/account
+  subscription_url: https://portal.example.com/#/plan?category=chat
   contact_url: https://support.example.com/contact
   favicon_url: https://cdn.example.com/favicon.ico
   pwa_icon_192_url: https://cdn.example.com/icon-192.png
@@ -344,6 +345,9 @@ branding:
 	if cfg.BrandUserCenterURL != "https://portal.example.com/account" || cfg.BrandContactURL != "https://support.example.com/contact" {
 		t.Fatalf("unexpected branding menu links: %q, %q", cfg.BrandUserCenterURL, cfg.BrandContactURL)
 	}
+	if cfg.BrandSubscriptionURL != "https://portal.example.com/#/plan?category=chat" {
+		t.Fatalf("unexpected subscription link: %q", cfg.BrandSubscriptionURL)
+	}
 	if cfg.BrandLogoURL != "https://cdn.example.com/logo.svg" ||
 		cfg.BrandFaviconURL != "https://cdn.example.com/favicon.ico" ||
 		cfg.BrandPWAIcon192URL != "https://cdn.example.com/icon-192.png" ||
@@ -359,7 +363,7 @@ func TestLoadSteadyMenuLinkDefaultsAndOverrides(t *testing.T) {
 	chdir(t, t.TempDir())
 
 	cfg := Load()
-	if cfg.BrandUserCenterURL != "https://ai.steadyllm.com/" || cfg.BrandContactURL != "https://www.steadyllm.com/contact/" {
+	if cfg.BrandUserCenterURL != "https://my.steadyllm.com/" || cfg.BrandContactURL != "https://www.steadyllm.com/contact/" {
 		t.Fatalf("unexpected default menu links: %q, %q", cfg.BrandUserCenterURL, cfg.BrandContactURL)
 	}
 
@@ -375,6 +379,47 @@ func TestLoadSteadyMenuLinkDefaultsAndOverrides(t *testing.T) {
 	cfg = Load()
 	if cfg.BrandUserCenterURL != defaultUserCenterURL || cfg.BrandContactURL != defaultContactURL {
 		t.Fatalf("unsafe menu overrides accepted: %q, %q", cfg.BrandUserCenterURL, cfg.BrandContactURL)
+	}
+}
+
+func TestLoadSubscriptionURLDefaultsOverridesAndDisable(t *testing.T) {
+	cleanupConfigEnv(t)
+	chdir(t, t.TempDir())
+
+	cfg := Load()
+	if cfg.BrandSubscriptionURL != "https://my.steadyllm.com/#/plan?category=chat" {
+		t.Fatalf("unexpected default subscription link: %q", cfg.BrandSubscriptionURL)
+	}
+
+	t.Setenv("STEADY_SUBSCRIPTION_URL", " https://portal.example.com/#/plan?category=chat ")
+	if cfg = Load(); cfg.BrandSubscriptionURL != "https://portal.example.com/#/plan?category=chat" {
+		t.Fatalf("subscription override not applied: %q", cfg.BrandSubscriptionURL)
+	}
+
+	for _, unsafe := range []string{"javascript:alert(1)", "https://user:password@portal.example.com/", "//portal.example.com/plan", "ftp://portal.example.com/"} {
+		t.Setenv("STEADY_SUBSCRIPTION_URL", unsafe)
+		if cfg = Load(); cfg.BrandSubscriptionURL != defaultSubscriptionURL {
+			t.Fatalf("unsafe subscription override %q accepted: %q", unsafe, cfg.BrandSubscriptionURL)
+		}
+	}
+
+	for _, off := range []string{"off", " None ", "DISABLED"} {
+		t.Setenv("STEADY_SUBSCRIPTION_URL", off)
+		if cfg = Load(); cfg.BrandSubscriptionURL != "" {
+			t.Fatalf("subscription link %q should disable the redirect, got %q", off, cfg.BrandSubscriptionURL)
+		}
+	}
+}
+
+func TestLoadSubscriptionURLCanBeDisabledFromYAML(t *testing.T) {
+	cleanupConfigEnv(t)
+	configPath := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(configPath, []byte("branding:\n  subscription_url: \"off\"\n"), 0o644); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	t.Setenv("CONFIG_FILE", configPath)
+	if cfg := Load(); cfg.BrandSubscriptionURL != "" {
+		t.Fatalf("yaml subscription_url off should disable the redirect, got %q", cfg.BrandSubscriptionURL)
 	}
 }
 
@@ -423,6 +468,7 @@ func cleanupConfigEnv(t *testing.T) {
 	keys := []string{
 		"CONFIG_FILE",
 		"STEADY_PORTAL_URL",
+		"STEADY_SUBSCRIPTION_URL",
 		"STEADY_CONTACT_URL",
 		"APP_ENV",
 		"FRONTEND_DIST_DIR",
