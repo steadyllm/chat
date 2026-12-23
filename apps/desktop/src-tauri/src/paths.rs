@@ -5,7 +5,7 @@
 // start (see `prepare_portable`).
 //
 // Portable layout:
-//   DEEIX Chat.exe, deeix-chat-server.exe, portable (marker), README.txt
+//   SteadyLLM Chat.exe, deeix-chat-server.exe, portable (marker), README.txt
 //   webview2/            optional Fixed Version WebView2 runtime
 //   data/instance-id     identity of this copy (keychain + single-instance)
 //   data/tabs.json       open tabs
@@ -351,7 +351,7 @@ mod tests {
 
     #[test]
     fn portable_paths_stay_inside_the_data_folder() {
-        let data = Path::new("/portable/DEEIX Chat/data");
+        let data = Path::new("/portable/SteadyLLM Chat/data");
         let paths = AppPaths::portable(data);
         assert_eq!(paths.config_dir, data);
         assert_eq!(paths.data_dir, data);

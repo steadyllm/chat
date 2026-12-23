@@ -15,5 +15,9 @@
       "portable": "便携版"
     },
     "managed": "部分设置由你的组织管理"
+  },
+  "settingsSection": {
+    "title": "桌面应用",
+    "version": "版本"
   }
 }

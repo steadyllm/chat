@@ -83,7 +83,7 @@ jobs:
             Sort-Object { [version]$_.Directory.Parent.Name } -Descending |
             Select-Object -First 1
           if (-not $signtool) { throw "signtool.exe not found" }
-          $exe = "apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/deeix-chat-desktop.exe"
+          $exe = "apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/steadyllm-chat.exe"
           & $signtool.FullName sign /fd $conf.bundle.windows.digestAlgorithm /sha1 $env:WINDOWS_CERTIFICATE_THUMBPRINT `
             /t $conf.bundle.windows.timestampUrl /d "DEEIX Chat" $exe
           if ($LASTEXITCODE -ne 0) { throw "signtool failed with $LASTEXITCODE" }
@@ -132,7 +132,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $root = "apps/desktop/src-tauri"
           $files = @(
-            "$root/target/x86_64-pc-windows-msvc/release/deeix-chat-desktop.exe"
+            "$root/target/x86_64-pc-windows-msvc/release/steadyllm-chat.exe"
             "$root/binaries/deeix-chat-server-x86_64-pc-windows-msvc.exe"
           )
           $files += Get-ChildItem "$root/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe", "$root/target/x86_64-pc-windows-msvc/release/bundle/msi/*.msi" |

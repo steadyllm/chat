@@ -10,7 +10,7 @@ const scripts = dirname(fileURLToPath(import.meta.url));
 // These shell integration tests run on the Linux desktop CI job and on macOS.
 const test = process.platform === "win32" ? nodeTest.skip : nodeTest;
 const target = "aarch64-apple-darwin";
-const product = "DEEIX Chat";
+const product = "SteadyLLM Chat";
 const version = "1.2.3-beta.4";
 const apple = { APPLE_CERTIFICATE: "Y2VydGlmaWNhdGU=", APPLE_CERTIFICATE_PASSWORD: "", APPLE_ID: "test@example.invalid", APPLE_PASSWORD: "test-password" };
 const remote = {
@@ -147,7 +147,7 @@ test("DMG and updater contain the same final signed app with its executable mode
   const signer = f.calls().find(({ tool }) => tool === "pnpm");
   assert.deepEqual(signer.args.slice(2), ["exec", "tauri", "signer", "sign", "--app-version", version, f.archive]);
   assert.deepEqual(readFileSync(f.env.TEST_SIGN_REQUESTS, "utf8").trim().split("\n"), [
-    `DEEIX-Chat-${version}-macos-arm64.app`, `DEEIX-Chat-${version}-macos-arm64.dmg`,
+    `SteadyLLM-Chat-${version}-macos-arm64.app`, `SteadyLLM-Chat-${version}-macos-arm64.dmg`,
   ]);
   assert.equal(readdirSync(f.bundle).some((name) => name.startsWith(".package-macos.")), false);
 });

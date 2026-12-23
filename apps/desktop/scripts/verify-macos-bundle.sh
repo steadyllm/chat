@@ -3,10 +3,10 @@
 # the updater archive (*.app.tar.gz). Run after the last repackaging and before
 # anything is uploaded; used by CI and build-signed.sh.
 #
-# The app binary and the server sidecar must be built for --arch and must not
-# require a newer macOS than the bundle declares (LSMinimumSystemVersion), so
-# the app never installs on a system where it or its local server cannot
-# start. The bundle must pass codesign; with a Developer ID
+# The app binary (and the server sidecar, when one is bundled) must be built
+# for --arch and must not require a newer macOS than the bundle declares
+# (LSMinimumSystemVersion), so the app never installs on a system where it or
+# its local server cannot start. The SteadyLLM build ships without a sidecar. The bundle must pass codesign; with a Developer ID
 # (APPLE_TEAM_ID, from apple-signing-env.sh) the app and the DMG must also be
 # signed by that team, carry a stapled notarization ticket and pass Gatekeeper.
 #
@@ -99,8 +99,11 @@ verify_app() {
   minimum="$(plutil -extract LSMinimumSystemVersion raw -o - "$plist")" || fail "$plist has no LSMinimumSystemVersion"
   executable="$(plutil -extract CFBundleExecutable raw -o - "$plist")" || fail "$plist has no CFBundleExecutable"
 
-  # The app itself and the server sidecar (bundle.externalBin in tauri.conf.json).
-  for binary in "$app/Contents/MacOS/$executable" "$app/Contents/MacOS/deeix-chat-server"; do
+  # The app itself, and the server sidecar when bundle.externalBin ships one
+  # (the SteadyLLM build connects to chat.steadyllm.com only and has none).
+  local -a binaries=("$app/Contents/MacOS/$executable")
+  [[ -e "$app/Contents/MacOS/deeix-chat-server" ]] && binaries+=("$app/Contents/MacOS/deeix-chat-server")
+  for binary in "${binaries[@]}"; do
     [[ -f "$binary" ]] || fail "$binary is missing"
     archs="$(lipo -archs "$binary" 2>/dev/null)" || fail "$binary is not a Mach-O executable"
     [[ "$archs" == "$arch" ]] || fail "$binary is built for '$archs', expected $arch"

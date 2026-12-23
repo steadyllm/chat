@@ -11,12 +11,12 @@ const MENU_QUIT: &str = "quit";
 
 /// Build the tray icon with a show/quit menu.
 pub fn create_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
-    let show = MenuItem::with_id(app, MENU_SHOW, "Show DEEIX Chat", true, None::<&str>)?;
+    let show = MenuItem::with_id(app, MENU_SHOW, "Show SteadyLLM Chat", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, MENU_QUIT, "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show, &quit])?;
 
     let mut builder = TrayIconBuilder::with_id("main")
-        .tooltip("DEEIX Chat")
+        .tooltip("SteadyLLM Chat")
         .menu(&menu)
         // Left click opens the window; the menu stays on right click.
         .show_menu_on_left_click(false)

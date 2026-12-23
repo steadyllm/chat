@@ -161,10 +161,6 @@
     "prerelease": "Beta",
     "stable": "Stable"
   },
-  "attribution": {
-    "poweredBy": "Powered by",
-    "githubLink": "DEEIX Chat on GitHub"
-  },
   "reasoningEffort": {
     "levels": {
       "none": "Off",

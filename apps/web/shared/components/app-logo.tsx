@@ -21,11 +21,12 @@ export function AppLogo({
   className,
 }: AppLogoProps) {
   const branding = useBranding();
-  const { resolvedTheme } = useTheme();
 
   return (
     <Image
-      src={branding.logoURL || (resolvedTheme === "dark" ? "/logo-white.svg" : "/logo.svg")}
+      // No server logo yet (desktop setup, first paint): the SteadyLLM mark, which
+      // is coloured and works on both themes. DeeixLogo below keeps the upstream mark.
+      src={branding.logoURL || "/steadyllm-mark.svg"}
       alt={alt ?? branding.title}
       width={width}
       height={height}

@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import * as React from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
@@ -8,8 +9,6 @@ import { Button } from "@/components/ui/button";
 import { HeightTransition } from "@/components/ui/height-transition";
 import { Input } from "@/components/ui/input";
 import { SpinnerLabel } from "@/components/ui/spinner";
-import { AppLogo } from "@/shared/components/app-logo";
-import { CustomBrandAttribution } from "@/shared/components/powered-by-deeix";
 import { useDesktopDistribution } from "@/features/desktop/hooks/use-desktop-distribution";
 import { type DistributionPolicy, isPolicyError } from "@/shared/platform/desktop-distribution";
 import { isShellSessionError } from "@/shared/platform/desktop-shell";
@@ -19,7 +18,7 @@ import { fetchWithHeaderTimeout, isTimeoutError } from "@/shared/lib/fetch-timeo
 
 // Desktop first-run screen, styled as a sibling of the login page:
 //   local   the bundled server, data on this machine, no account needed;
-//   remote  a DEEIX Chat server you or your team operate.
+//   remote  a SteadyLLM Chat server (locked to chat.steadyllm.com by policy).
 // Enterprise policy (enforced by the shell) can prefill or lock the address and
 // turn local mode off; this screen only reflects it.
 
@@ -59,7 +58,16 @@ export function ServerSetup({ onConfigured }: { onConfigured: () => void }) {
   return (
     <main className="flex min-h-screen animate-in items-center justify-center px-4 py-8 text-foreground fade-in-0 duration-300">
       <div className="w-full max-w-[360px]">
-        <AppLogo width={32} height={32} priority className="mx-auto h-9 w-auto" />
+        {/* SteadyLLM build: no server is connected yet, so there is no server
+            branding to show; use the app's own mark instead of the upstream logo. */}
+        <Image
+          src="/steadyllm-mark.svg"
+          alt="SteadyLLM Chat"
+          width={48}
+          height={48}
+          priority
+          className="mx-auto h-12 w-auto"
+        />
 
         <HeightTransition className="px-2">
           {status === "loading" ? (
@@ -99,8 +107,6 @@ export function ServerSetup({ onConfigured }: { onConfigured: () => void }) {
           )}
         </HeightTransition>
       </div>
-
-      <CustomBrandAttribution className="fixed bottom-4 right-4" />
     </main>
   );
 }

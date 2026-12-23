@@ -122,9 +122,10 @@ fn read_request_target(stream: &TcpStream) -> Option<String> {
     Some(target.to_string())
 }
 
-/// The web app's logos, so this page carries the same mark as the setup and login screens.
-const LOGO_LIGHT: &str = include_str!("../../../web/public/logo.svg");
-const LOGO_DARK: &str = include_str!("../../../web/public/logo-white.svg");
+/// The SteadyLLM mark (the app icon's artwork). It is coloured, so the same file
+/// serves both colour schemes.
+const LOGO_LIGHT: &str = include_str!("../assets/steadyllm-mark.svg");
+const LOGO_DARK: &str = LOGO_LIGHT;
 
 /// Styles and script for the loopback page. The page is served by a throwaway
 /// listener with no assets and no build step, so everything is inlined and
@@ -167,7 +168,7 @@ main {
   from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: none; }
 }
-.logo { display: block; height: 24px; width: auto; margin: 0 auto; }
+.logo { display: block; height: 48px; width: auto; margin: 0 auto; }
 .logo--dark { display: none; }
 @media (prefers-color-scheme: dark) {
   .logo--light { display: none; }
@@ -242,13 +243,13 @@ impl PageCopy {
         html.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n");
         html.push_str("<meta name=\"color-scheme\" content=\"light dark\">\n");
         html.push_str("<meta name=\"robots\" content=\"noindex\">\n");
-        html.push_str("<title>DEEIX Chat</title>\n");
+        html.push_str("<title>SteadyLLM Chat</title>\n");
         html.push_str("<style>");
         html.push_str(PAGE_STYLE);
         html.push_str("</style>\n</head>\n<body>\n<main>\n");
         html.push_str(&format!(
-            "<img class=\"logo logo--light\" src=\"{logo_light}\" alt=\"DEEIX Chat\">\n\
-             <img class=\"logo logo--dark\" src=\"{logo_dark}\" alt=\"DEEIX Chat\">\n"
+            "<img class=\"logo logo--light\" src=\"{logo_light}\" alt=\"SteadyLLM Chat\">\n\
+             <img class=\"logo logo--dark\" src=\"{logo_dark}\" alt=\"SteadyLLM Chat\">\n"
         ));
         html.push_str("<div class=\"status\">\n");
         html.push_str(&format!(
@@ -273,8 +274,8 @@ fn page_copy(status: u16) -> PageCopy {
             reason: "OK",
             title_en: "Sign-in complete",
             title_zh: "登录完成",
-            lead_en: "You can close this tab and return to DEEIX Chat.",
-            lead_zh: "你可以关闭此标签页并返回 DEEIX Chat。",
+            lead_en: "You can close this tab and return to SteadyLLM Chat.",
+            lead_zh: "你可以关闭此标签页并返回 SteadyLLM Chat。",
         },
         400 => PageCopy {
             status: 400,
@@ -282,16 +283,16 @@ fn page_copy(status: u16) -> PageCopy {
             title_en: "Sign-in could not be completed",
             title_zh: "无法完成登录",
             lead_en:
-                "The response from the provider was not valid. Return to DEEIX Chat and try again.",
-            lead_zh: "第三方返回的响应无效，请返回 DEEIX Chat 重试。",
+                "The response from the provider was not valid. Return to SteadyLLM Chat and try again.",
+            lead_zh: "第三方返回的响应无效，请返回 SteadyLLM Chat 重试。",
         },
         _ => PageCopy {
             status: 404,
             reason: "Not Found",
             title_en: "Address not found",
             title_zh: "地址不存在",
-            lead_en: "This address is not part of the sign-in flow. Return to DEEIX Chat.",
-            lead_zh: "该地址不属于登录流程，请返回 DEEIX Chat。",
+            lead_en: "This address is not part of the sign-in flow. Return to SteadyLLM Chat.",
+            lead_zh: "该地址不属于登录流程，请返回 SteadyLLM Chat。",
         },
     }
 }
@@ -428,7 +429,7 @@ mod tests {
     #[test]
     fn page_is_bilingual_and_self_contained() {
         let html = page_copy(200).render();
-        assert!(html.contains("<title>DEEIX Chat</title>"));
+        assert!(html.contains("<title>SteadyLLM Chat</title>"));
         // No close button: browsers refuse window.close() on a tab the script did not open.
         assert!(!html.contains("<button"));
         assert!(html.contains("data-en=\"Sign-in complete\""));

@@ -1,8 +1,9 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "DEEIX Chat",
+  "productName": "SteadyLLM Chat",
+  "mainBinaryName": "steadyllm-chat",
   "version": "0.4.6",
-  "identifier": "com.deeix.chat.desktop",
+  "identifier": "com.steadyllm.chat.desktop",
   "build": {
     "frontendDist": "../../web/out",
     "devUrl": "http://localhost:3000",
@@ -32,9 +33,9 @@
       "icons/icon.ico"
     ],
     "category": "Productivity",
-    "shortDescription": "DEEIX Chat desktop client",
-    "longDescription": "Desktop client for a self-hosted DEEIX Chat server.",
-    "copyright": "© DEEIX",
+    "shortDescription": "SteadyLLM Chat desktop client",
+    "longDescription": "Desktop client for SteadyLLM Chat (chat.steadyllm.com).",
+    "copyright": "© SteadyLLM",
     "createUpdaterArtifacts": true,
     "linux": {
       "deb": {
@@ -57,20 +58,17 @@
         "displayLanguageSelector": false
       },
       "wix": {
-        "upgradeCode": "416f18c0-1adb-51dc-ba68-b574720eb9bc",
+        "upgradeCode": "d68b9d52-bebe-483e-ab25-2d4df5d65c40",
         "language": "en-US"
       }
-    },
-    "externalBin": [
-      "binaries/deeix-chat-server"
-    ]
+    }
   },
   "plugins": {
     "updater": {
       "endpoints": [
-        "https://github.com/DEEIX-AI/DEEIX-Chat/releases/latest/download/latest.json"
+        "https://chat.steadyllm.com/desktop/latest.json"
       ],
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDk5MEM5OUQ5NDdDRkJEODgKUldTSXZjOUgyWmtNbVdMdmJMQisrMTV4R1liVGJxajU0RjUrOHhWakRjR0U3cmV5RS83TFNWMEgK"
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEEyMEY5MEQwMkE3OEU2NkYKUldSdjVuZ3EwSkFQb3FuYkpvRGFBeUJOQlF5cGEyS1YwSTI5ODgxZTR6ZjAzNUpFbWJYZDhqZisK"
     }
   }
 }

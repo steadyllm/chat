@@ -35,7 +35,7 @@ export function releaseAssets(platform, version) {
   if (!specs) throw new Error(`unsupported release platform: ${platform}`);
   return specs.map(([directory, extension, suffix, updater = [], optional = false]) => ({
     directory, extension, updater, optional,
-    name: `DEEIX-Chat-${version}-${platform}${suffix}`,
+    name: `SteadyLLM-Chat-${version}-${platform}${suffix}`,
   }));
 }
 

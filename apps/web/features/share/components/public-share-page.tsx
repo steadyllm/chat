@@ -28,9 +28,8 @@ import type { FileContentLoader } from "@/entities/file";
 import { CenteredEmptyState } from "@/components/ui/empty-state";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { AppLogo, DeeixLogo } from "@/shared/components/app-logo";
+import { AppLogo } from "@/shared/components/app-logo";
 import { useBranding } from "@/shared/config/branding-provider";
-import { CustomBrandAttribution } from "@/shared/components/powered-by-deeix";
 import { useAppLocale } from "@/i18n/app-i18n-provider";
 
 function formatSharedAt(value: string, locale: string): string {
@@ -227,7 +226,6 @@ export function PublicSharePage() {
   const t = useTranslations("share");
   const messageT = useTranslations("chat.messages");
   const submitT = useTranslations("chat.submit");
-  const attributionT = useTranslations("common.attribution");
   const branding = useBranding();
   const { locale } = useAppLocale();
   const searchParams = useSearchParams();
@@ -377,25 +375,10 @@ export function PublicSharePage() {
         </div>
 
         <div className="mt-12 flex items-center justify-center border-t border-border/50 pt-3">
-          <div className="inline-flex items-center gap-3">
-            {branding.logoURL ? (
-              <>
-                <span className="inline-flex h-8 shrink-0 items-center">
-                  <AppLogo width={78} height={24} className="h-6 w-auto opacity-75" />
-                </span>
-                <span aria-hidden="true" className="h-4 w-px bg-border" />
-              </>
-            ) : null}
-            <a
-              href="https://github.com/DEEIX-AI/DEEIX-Chat"
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label={attributionT("githubLink")}
-              className="inline-flex h-8 shrink-0 items-center rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-2"
-            >
-              <DeeixLogo width={78} height={24} className="h-6 w-auto opacity-75" />
-            </a>
-          </div>
+          {/* SteadyLLM build: only the site's own logo, no upstream attribution badge. */}
+          <span className="inline-flex h-8 shrink-0 items-center">
+            <AppLogo width={78} height={24} className="h-6 w-auto opacity-75" />
+          </span>
         </div>
 
         <div className="pointer-events-none fixed inset-x-0 bottom-5 z-30 flex justify-center">
@@ -408,8 +391,6 @@ export function PublicSharePage() {
             {accessToken ? (cloning ? t("continuing") : t("continueConversation")) : t("signInToContinue")}
           </Button>
         </div>
-
-        <CustomBrandAttribution className="fixed bottom-4 right-4" />
       </div>
     </main>
     <ChatArtifactWorkspace

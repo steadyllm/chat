@@ -2,9 +2,9 @@ import type { BrandingDTO } from "@/shared/api/branding";
 import { pwaAsset } from "@/shared/pwa/assets";
 
 export const DEFAULT_BRANDING: BrandingDTO = {
-  title: "DEEIX Chat",
-  shortName: "DEEIX",
-  description: "DEEIX Chat is a multi-model AI conversation system.",
+  title: "SteadyLLM Chat",
+  shortName: "SteadyLLM",
+  description: "SteadyLLM Chat is a multi-model AI conversation system.",
   logoURL: "",
   userCenterURL: "https://my.steadyllm.com/",
   subscriptionURL: "https://my.steadyllm.com/#/plan?category=chat",

@@ -1,16 +1,17 @@
 // Packs the Windows portable edition:
 //
-//   DEEIX-Chat-<version>-windows-<arch>-portable[-offline].zip
-//   └── DEEIX Chat/
-//       ├── DEEIX Chat.exe          the cargo binary (deeix-chat-desktop.exe), renamed
-//       ├── deeix-chat-server.exe   the local-mode sidecar
+//   SteadyLLM-Chat-<version>-windows-<arch>-portable[-offline].zip
+//   └── SteadyLLM Chat/
+//       ├── SteadyLLM Chat.exe      the app binary (steadyllm-chat.exe), renamed
+//       ├── deeix-chat-server.exe   the local-mode sidecar, only when one was built
+//       │                           (the SteadyLLM build has none)
 //       ├── portable                marker that switches the app to portable mode
 //       ├── README.txt
 //       └── webview2/               offline variant only: WebView2 Fixed Version runtime
 //
 // Where the binaries come from after `tauri build` (verified against
 // tauri-bundler 2.9.4, used by @tauri-apps/cli 2.11.5):
-//   - target[/<triple>]/release/deeix-chat-desktop.exe is the *original*
+//   - target[/<triple>]/release/<binary>.exe is the *original*
 //     binary. The bundler patches the bundle type into it, signs it and packs
 //     it once per installer, then restores the unpatched, UNSIGNED original.
 //     So this exe reports no bundle type (the marker decides portable mode)
@@ -36,8 +37,8 @@ import { crc32, deflateRawSync } from "node:zlib";
 const here = dirname(fileURLToPath(import.meta.url));
 const srcTauri = resolve(here, "..", "src-tauri");
 
-export const ROOT_FOLDER = "DEEIX Chat";
-export const APP_EXE = "DEEIX Chat.exe";
+export const ROOT_FOLDER = "SteadyLLM Chat";
+export const APP_EXE = "SteadyLLM Chat.exe";
 export const SIDECAR_EXE = "deeix-chat-server.exe";
 export const MARKER_FILE = "portable";
 export const WEBVIEW2_FOLDER = "webview2";
@@ -49,11 +50,11 @@ const WEBVIEW2_URL = "https://developer.microsoft.com/microsoft-edge/webview2/";
 const crlf = (text) => text.replace(/\r?\n/g, "\r\n");
 
 export const MARKER_TEXT = crlf(
-  "This file makes DEEIX Chat run as a portable app: all data stays in the \"data\" folder next to it. Do not delete it.\n",
+  "This file makes SteadyLLM Chat run as a portable app: all data stays in the \"data\" folder next to it. Do not delete it.\n",
 );
 
 export function portableAssetName(version, { arch = "x64", offline = false } = {}) {
-  return `DEEIX-Chat-${version}-windows-${arch}-portable${offline ? "-offline" : ""}.zip`;
+  return `SteadyLLM-Chat-${version}-windows-${arch}-portable${offline ? "-offline" : ""}.zip`;
 }
 
 export function archFromTriple(triple) {
@@ -78,7 +79,7 @@ export function readmeText(version, { offline = false } = {}) {
   ${WEBVIEW2_URL}
   “-portable-offline”包已自带该运行时，无需安装。`;
 
-  return crlf(`DEEIX Chat ${version} - portable edition for Windows
+  return crlf(`SteadyLLM Chat ${version} - portable edition for Windows
 ====================================================
 
 REQUIREMENTS
@@ -104,21 +105,21 @@ WHERE YOUR DATA IS
 
 UPDATING
 The portable edition never updates itself; it tells you when a new version
-is available and links to the download page. To update, quit DEEIX Chat
+is available and links to the download page. To update, quit SteadyLLM Chat
 (tray icon > Quit), download the new portable zip and extract it over this
 folder, keeping the "data" folder.
 
 REMOVING
 1. In the app, sign out of every server. This deletes its token from
    Windows Credential Manager.
-2. Quit DEEIX Chat (tray icon > Quit).
+2. Quit SteadyLLM Chat (tray icon > Quit).
 3. Delete the "${ROOT_FOLDER}" folder.
 Tokens of a copy that was deleted without signing out can be removed in
 Control Panel > Credential Manager > Windows Credentials: entries whose name
-contains "com.deeix.chat.desktop.portable-".
+contains "com.steadyllm.chat.desktop.portable-".
 
 
-DEEIX Chat ${version} - Windows 便携版
+SteadyLLM Chat ${version} - Windows 便携版
 ======================================
 
 系统要求
@@ -141,15 +142,15 @@ ${webviewZh}
 
 更新
 便携版不会自动更新，有新版本时只会提示并给出下载页面链接。更新方法：退出
-DEEIX Chat（托盘图标 > 退出），下载新的便携版压缩包并解压覆盖本文件夹，
+SteadyLLM Chat（托盘图标 > 退出），下载新的便携版压缩包并解压覆盖本文件夹，
 保留“data”文件夹即可。
 
 彻底删除
 1. 在应用中退出所有服务器的登录，这会从 Windows 凭据管理器中删除对应凭据。
-2. 退出 DEEIX Chat（托盘图标 > 退出）。
+2. 退出 SteadyLLM Chat（托盘图标 > 退出）。
 3. 删除“${ROOT_FOLDER}”文件夹。
 如果某个副本在未退出登录的情况下被删除，可在“控制面板 > 凭据管理器 >
-Windows 凭据”中删除名称包含“com.deeix.chat.desktop.portable-”的条目。
+Windows 凭据”中删除名称包含“com.steadyllm.chat.desktop.portable-”的条目。
 `);
 }
 
@@ -163,12 +164,31 @@ export function cargoBinaryName(cargoToml) {
   return name;
 }
 
+/** tauri.conf.json `mainBinaryName` (the app binary's name after `tauri build`), or null. */
+export function mainBinaryName(tauriConfig) {
+  const name = tauriConfig?.mainBinaryName;
+  return typeof name === "string" && name.trim() !== "" ? name.trim() : null;
+}
+
+/**
+ * Names the release exe may have: tauri-cli renames the cargo binary to
+ * `mainBinaryName` (SteadyLLM: steadyllm-chat) when that is set, so look for
+ * that first and fall back to the cargo [package] name.
+ */
+export function binaryNames(tauriDir) {
+  const configPath = join(tauriDir, "tauri.conf.json");
+  const main = existsSync(configPath) ? mainBinaryName(JSON.parse(readFileSync(configPath, "utf8"))) : null;
+  const cargo = cargoBinaryName(readFileSync(join(tauriDir, "Cargo.toml"), "utf8"));
+  return [...new Set([main, cargo].filter(Boolean))];
+}
+
 /** Locate the release exe and sidecar under src-tauri. */
 export function findBuildOutputs(tauriDir, triple = DEFAULT_TRIPLE) {
-  const binary = `${cargoBinaryName(readFileSync(join(tauriDir, "Cargo.toml"), "utf8"))}.exe`;
+  const names = binaryNames(tauriDir).map((name) => `${name}.exe`);
+  const binary = names.join(" or ");
   const newest = (paths) =>
     paths.filter((p) => existsSync(p)).sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0];
-  const exe = newest([join(tauriDir, "target", triple, "release", binary), join(tauriDir, "target", "release", binary)]);
+  const exe = newest(names.flatMap((name) => [join(tauriDir, "target", triple, "release", name), join(tauriDir, "target", "release", name)]));
   // First match wins: the bundler-signed source before tauri-build's copies.
   const sidecar = [
     join(tauriDir, "binaries", `${SIDECAR_STEM}-${triple}.exe`),
@@ -178,10 +198,9 @@ export function findBuildOutputs(tauriDir, triple = DEFAULT_TRIPLE) {
   if (!exe) {
     throw new Error(`no ${binary} under ${join(tauriDir, "target")}; run \`pnpm tauri build\` first`);
   }
-  if (!sidecar) {
-    throw new Error(`no ${SIDECAR_STEM} build for ${triple}; run \`pnpm build:sidecar\` first`);
-  }
-  return { exe, sidecar };
+  // The SteadyLLM build ships without the local-mode sidecar (policy locks the
+  // app to chat.steadyllm.com), so a missing sidecar is packed as no sidecar.
+  return { exe, sidecar: sidecar ?? null };
 }
 
 /**
@@ -221,7 +240,7 @@ export function planEntries({ exe, sidecar, version, webview2 }) {
   const entries = [
     { name: root },
     { name: `${root}${APP_EXE}`, source: exe },
-    { name: `${root}${SIDECAR_EXE}`, source: sidecar },
+    ...(sidecar ? [{ name: `${root}${SIDECAR_EXE}`, source: sidecar }] : []),
     { name: `${root}${MARKER_FILE}`, content: MARKER_TEXT },
     { name: `${root}README.txt`, content: readmeText(version, { offline: Boolean(webview2) }) },
   ];
@@ -354,7 +373,8 @@ function main() {
   const triple = options.target ?? DEFAULT_TRIPLE;
   const found = options.exe && options.sidecar ? {} : findBuildOutputs(srcTauri, triple);
   const exe = resolve(options.exe ?? found.exe);
-  const sidecar = resolve(options.sidecar ?? found.sidecar);
+  const sidecarPath = options.sidecar ?? found.sidecar;
+  const sidecar = sidecarPath ? resolve(sidecarPath) : null;
   const version = options.version ?? JSON.parse(readFileSync(join(srcTauri, "tauri.conf.json"), "utf8")).version;
   const webview2 = options.webview2 ? resolve(options.webview2) : undefined;
   const outDir = resolve(options.outDir ?? join(dirname(exe), "bundle", "portable"));
@@ -364,7 +384,8 @@ function main() {
 
   const outFile = join(outDir, portableAssetName(version, { arch: archFromTriple(triple), offline: Boolean(webview2) }));
   const entries = planEntries({ exe, sidecar, version, webview2 });
-  console.error(`packing ${basename(exe)} as "${APP_EXE}", ${basename(sidecar)} as ${SIDECAR_EXE}${webview2 ? `, WebView2 from ${webview2}` : ""}`);
+  const sidecarNote = sidecar ? `${basename(sidecar)} as ${SIDECAR_EXE}` : "no sidecar";
+  console.error(`packing ${basename(exe)} as "${APP_EXE}", ${sidecarNote}${webview2 ? `, WebView2 from ${webview2}` : ""}`);
   writeZip(entries, outFile, { mtime });
   console.log(outFile);
 }

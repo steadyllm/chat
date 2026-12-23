@@ -20,8 +20,9 @@ use crate::paths::{self, PortableLayout};
 use crate::policy::{self, Policy};
 use crate::proxy;
 
-/// Download page when the updater endpoint is not a GitHub release URL.
-const DEFAULT_REPOSITORY_URL: &str = "https://github.com/DEEIX-AI/DEEIX-Chat";
+/// Download page when the updater endpoint is not a GitHub release URL (the
+/// SteadyLLM build serves its updates from chat.steadyllm.com/desktop/).
+const DEFAULT_DOWNLOAD_PAGE_URL: &str = "https://chat.steadyllm.com/desktop/";
 #[cfg_attr(not(windows), allow(dead_code))]
 pub const WEBVIEW2_DOWNLOAD_URL: &str = "https://developer.microsoft.com/microsoft-edge/webview2/";
 const UPDATE_CHECK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
@@ -113,13 +114,14 @@ pub fn update_mode(kind: Kind, disabled_by_policy: bool) -> UpdateMode {
     }
 }
 
-/// Download page for manual updates, derived from the updater endpoint so a
-/// fork's build points at the fork: stable → `/releases/latest`, beta →
-/// `/releases` (GitHub's "latest" never shows a prerelease).
+/// Download page for manual updates. A GitHub release endpoint points at that
+/// repository's releases: stable → `/releases/latest`, beta → `/releases`
+/// (GitHub's "latest" never shows a prerelease). Any other endpoint, such as
+/// SteadyLLM's own, uses the fixed download page.
 pub fn releases_url(updater_endpoint: Option<&str>, prerelease: bool) -> String {
-    let repository = updater_endpoint
-        .and_then(github_repository)
-        .unwrap_or_else(|| DEFAULT_REPOSITORY_URL.to_string());
+    let Some(repository) = updater_endpoint.and_then(github_repository) else {
+        return DEFAULT_DOWNLOAD_PAGE_URL.to_string();
+    };
     if prerelease {
         format!("{repository}/releases")
     } else {
@@ -240,12 +242,12 @@ pub fn grant_updater<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
 
 fn data_dir_message(detail: &str) -> String {
     format!(
-        "DEEIX Chat (portable) cannot write to its data folder:\n{detail}\n\n\
-         Move the whole \"DEEIX Chat\" folder to a location where you can create files \
+        "SteadyLLM Chat (portable) cannot write to its data folder:\n{detail}\n\n\
+         Move the whole \"SteadyLLM Chat\" folder to a location where you can create files \
          (for example Documents, the desktop or a USB drive) and start it again. \
          The portable version never stores its data anywhere else.\n\n\
-         便携版 DEEIX Chat 无法写入数据文件夹：\n{detail}\n\n\
-         请将整个“DEEIX Chat”文件夹移动到可以写入文件的位置（例如“文档”、桌面或 U 盘）后重新启动。\
+         便携版 SteadyLLM Chat 无法写入数据文件夹：\n{detail}\n\n\
+         请将整个“SteadyLLM Chat”文件夹移动到可以写入文件的位置（例如“文档”、桌面或 U 盘）后重新启动。\
          便携版不会把数据存放到其他位置。"
     )
 }
@@ -275,11 +277,11 @@ fn ensure_webview_runtime(bundled: Option<&std::path::Path>) {
                 dir.display(),
             ),
             None => format!(
-                "DEEIX Chat needs the Microsoft Edge WebView2 Runtime, which was not found on this \
+                "SteadyLLM Chat needs the Microsoft Edge WebView2 Runtime, which was not found on this \
                  computer ({error}).\n\n\
                  Install the Evergreen WebView2 Runtime from Microsoft (administrators can deploy it \
                  for all users), or use the portable \"-offline\" package, which includes it.\n\n\
-                 DEEIX Chat 需要 Microsoft Edge WebView2 运行时，但此电脑上未找到。\n\
+                 SteadyLLM Chat 需要 Microsoft Edge WebView2 运行时，但此电脑上未找到。\n\
                  请从 Microsoft 安装 Evergreen WebView2 运行时（管理员可为所有用户统一部署），\
                  或使用自带运行时的便携版“-offline”包。"
             ),
@@ -491,11 +493,11 @@ mod tests {
 
     #[test]
     fn releases_url_follows_endpoint_and_channel() {
-        let stable = "https://github.com/DEEIX-AI/DEEIX-Chat/releases/latest/download/latest.json";
+        let stable = "https://github.com/fork/Chat/releases/latest/download/latest.json";
         let beta = "https://github.com/fork/Chat/releases/download/desktop-beta/latest.json";
         assert_eq!(
             releases_url(Some(stable), false),
-            "https://github.com/DEEIX-AI/DEEIX-Chat/releases/latest"
+            "https://github.com/fork/Chat/releases/latest"
         );
         assert_eq!(
             releases_url(Some(beta), true),
@@ -503,21 +505,24 @@ mod tests {
         );
         for other in [
             None,
+            Some("https://chat.steadyllm.com/desktop/latest.json"),
             Some("https://updates.example.com/latest.json"),
             Some("not a url"),
         ] {
-            assert_eq!(
-                releases_url(other, false),
-                "https://github.com/DEEIX-AI/DEEIX-Chat/releases/latest"
-            );
+            for prerelease in [false, true] {
+                assert_eq!(
+                    releases_url(other, prerelease),
+                    "https://chat.steadyllm.com/desktop/"
+                );
+            }
         }
     }
 
     #[test]
     fn portable_identifier_keeps_the_base_and_adds_the_instance() {
         assert_eq!(
-            portable_identifier("com.deeix.chat.desktop", "0123456789abcdef"),
-            "com.deeix.chat.desktop.portable-0123456789abcdef"
+            portable_identifier("com.steadyllm.chat.desktop", "0123456789abcdef"),
+            "com.steadyllm.chat.desktop.portable-0123456789abcdef"
         );
     }
 

@@ -1,4 +1,4 @@
-// DEEIX Chat desktop shell: window/tray/menu lifecycle, OAuth loopback, updater
+// SteadyLLM Chat desktop shell: window/tray/menu lifecycle, OAuth loopback, updater
 // and session storage. No business logic — everything else is the apps/web build.
 
 mod dialog;
@@ -100,7 +100,7 @@ pub fn run() {
             Ok(())
         })
         .build(context)
-        .expect("error while building DEEIX Chat desktop")
+        .expect("error while building SteadyLLM Chat desktop")
         .run(|app, event| match event {
             tauri::RunEvent::Exit => sidecar::stop_blocking(app),
             #[cfg(target_os = "macos")]
