@@ -5,7 +5,7 @@ import type { PortalHandoffTarget } from "@/shared/api/auth-types";
 import { pickPortalLink } from "@/shared/config/branding-links";
 
 import { openExternal } from "./desktop-open";
-import { isDesktopApp } from "./runtime";
+import { isNativeApp } from "./runtime";
 
 /** Past this the plain link opens instead; signing in by hand beats waiting. */
 const PORTAL_HANDOFF_TIMEOUT_MS = 8_000;
@@ -33,8 +33,8 @@ export async function resolvePortalLink(
 }
 
 /**
- * Open the user center signed in when possible. The desktop app hands the link to the system
- * browser. A browser build either navigates this tab (`sameTab`) or opens a new one: the new
+ * Open the user center signed in when possible. The native apps hand the link to the system
+ * browser (an in-app browser sheet on mobile). A browser build either navigates this tab (`sameTab`) or opens a new one: the new
  * tab is opened before the request so popup blockers still see the click, then pointed at
  * the link once it is known.
  */
@@ -49,7 +49,7 @@ export async function openPortalLink({
   fallbackURL: string;
   sameTab?: boolean;
 }): Promise<void> {
-  if (isDesktopApp()) {
+  if (isNativeApp()) {
     await openExternal(await resolvePortalLink(accessToken, target, fallbackURL));
     return;
   }

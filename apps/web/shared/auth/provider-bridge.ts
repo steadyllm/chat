@@ -1,7 +1,7 @@
 "use client";
 
 import { startProviderAuthBridge, startProviderBindBridge } from "@/shared/api/auth";
-import { isDesktopApp } from "@/shared/platform";
+import { isDesktopApp, isMobileApp } from "@/shared/platform";
 import { isRecord } from "@/shared/lib/type-guards";
 import {
   openInSystemBrowser,
@@ -10,6 +10,7 @@ import {
   stopOAuthLoopback,
   waitForOAuthCallback,
 } from "@/shared/platform/desktop-oauth";
+import { MOBILE_OAUTH_REDIRECT_URI, openMobileBrowser, waitForMobileOAuthCallback } from "@/shared/platform/mobile-shell";
 
 export type ProviderAuthIntent = "login" | "register" | "bind";
 
@@ -108,7 +109,8 @@ export function createProviderClientState(): string {
  * In the browser the document navigates to the provider and the promise never
  * settles for the page. In the desktop shell the provider opens in the system
  * browser, the shell waits on its loopback listener (RFC 8252), and the resolved
- * value is the in-app callback path the caller should route to.
+ * value is the in-app callback path the caller should route to. The mobile app
+ * does the same with an in-app browser sheet and its custom-scheme redirect.
  */
 export async function beginProviderAuthorization(
   input:
@@ -116,11 +118,14 @@ export async function beginProviderAuthorization(
     | { slug: string; intent: "bind"; next: string; accessToken: string },
 ): Promise<string | null> {
   const desktop = isDesktopApp();
+  const mobile = isMobileApp();
   const pkce = await createProviderPKCE();
   const clientState = createProviderClientState();
   const redirectURI = desktop
     ? await startOAuthLoopback()
-    : `${window.location.origin}/auth/callback?provider=${encodeURIComponent(input.slug)}`;
+    : mobile
+      ? MOBILE_OAUTH_REDIRECT_URI
+      : `${window.location.origin}/auth/callback?provider=${encodeURIComponent(input.slug)}`;
   window.sessionStorage.setItem(
     providerBridgeStorageKey(input.slug),
     JSON.stringify({
@@ -143,6 +148,12 @@ export async function beginProviderAuthorization(
     const result = input.intent === "bind"
       ? await startProviderBindBridge(input.slug, { ...startInput, accessToken: input.accessToken })
       : await startProviderAuthBridge(input.slug, { ...startInput, intent: input.intent });
+    if (mobile) {
+      // Listen before opening, so a fast redirect cannot be missed.
+      const callback = waitForMobileOAuthCallback();
+      await openMobileBrowser(result.authorizationURL);
+      return `/auth/callback${(await callback).search}`;
+    }
     if (!desktop) {
       // OAuth must use a full document navigation so the provider redirect can leave the app origin.
       window.location.href = result.authorizationURL;

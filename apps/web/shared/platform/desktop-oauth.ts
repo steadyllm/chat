@@ -4,7 +4,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
-import { isDesktopApp } from "@/shared/platform/runtime";
+import { MOBILE_OAUTH_CLIENT_ID } from "@/shared/platform/mobile-shell";
+import { isDesktopApp, isMobileApp } from "@/shared/platform/runtime";
 
 // Desktop OAuth transport (RFC 8252 native-app flow).
 //
@@ -25,7 +26,9 @@ export const WEB_OAUTH_CLIENT_ID = "deeix-web";
 const CALLBACK_EVENT = "oauth-loopback-callback";
 
 export function resolveOAuthClientId(): string {
-  return isDesktopApp() ? DESKTOP_OAUTH_CLIENT_ID : WEB_OAUTH_CLIENT_ID;
+  if (isDesktopApp()) return DESKTOP_OAUTH_CLIENT_ID;
+  if (isMobileApp()) return MOBILE_OAUTH_CLIENT_ID;
+  return WEB_OAUTH_CLIENT_ID;
 }
 
 /**

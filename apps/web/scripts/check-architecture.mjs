@@ -46,6 +46,16 @@ const rules = [
     allow: (file) => file.path.startsWith("shared/platform/"),
   },
   {
+    // Same for the Capacitor shell (apps/mobile): only the platform layer talks to
+    // native plugins, so the credential and browser surface stays in one place.
+    name: "Capacitor APIs only under shared/platform/",
+    match: (file) =>
+      file.imports.some(
+        (specifier) => specifier.startsWith("@capacitor/") || specifier.startsWith("capacitor-secure-storage-plugin"),
+      ),
+    allow: (file) => file.path.startsWith("shared/platform/"),
+  },
+  {
     // The refresh token is write-once from JS. Any read path is a regression of
     // the desktop credential model (docs/ARCHITECTURE.md §5).
     name: "no refresh-token read command",
@@ -65,7 +75,7 @@ const rules = [
     // there can only be doing visibility work.
     name: "feature visibility comes from capabilities, not the platform",
     match: (file) =>
-      /\bisDesktopApp\(\)/.test(file.code) &&
+      /\b(isDesktopApp|isMobileApp|isNativeApp)\(\)/.test(file.code) &&
       (file.path.startsWith("features/admin/") ||
         file.path.startsWith("features/settings/") ||
         file.resolvedImports.includes("shared/capabilities")),

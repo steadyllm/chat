@@ -1,13 +1,15 @@
 "use client";
 
-// Desktop session bootstrap: connects the shared session snapshot and the API
-// client to the Tauri shell. No-op in browsers.
+// Native session bootstrap: connects the shared session snapshot and the API
+// client to the Tauri shell (desktop) or the Capacitor shell (mobile). No-op in
+// browsers.
 
 import type { LoginData } from "@/shared/api/auth-types";
 import { registerRuntimeApiBaseURLResolver } from "@/shared/api/http-client";
 import { registerSessionClearedHandler, writeSessionSnapshot } from "@/shared/auth/session";
-import { isDesktopApp } from "@/shared/platform";
+import { isDesktopApp, isMobileApp } from "@/shared/platform";
 import { clearSession, leaveServer, localSignIn, type ServerInfo, storeSession } from "@/shared/platform/desktop-shell";
+import { clearMobileSession, storeMobileSession } from "@/shared/platform/mobile-shell";
 import { loadServer, readServerMode, readServerOrigin } from "@/shared/platform/server-address";
 
 let initialized: Promise<ServerInfo | null> | null = null;
@@ -17,6 +19,10 @@ let initialized: Promise<ServerInfo | null> | null = null;
  * run). Idempotent; browsers resolve immediately with null.
  */
 export function initializeDesktopSession(): Promise<ServerInfo | null> {
+  if (isMobileApp()) {
+    initializeMobileSession();
+    return Promise.resolve(null);
+  }
   if (!isDesktopApp()) {
     return Promise.resolve(null);
   }
@@ -37,6 +43,18 @@ export function initializeDesktopSession(): Promise<ServerInfo | null> {
   return initialized;
 }
 
+let mobileInitialized = false;
+
+/**
+ * Mobile: the server is pinned at build time (NEXT_PUBLIC_API_BASE_URL), so only
+ * sign-out needs a hook — it drops the Keychain/Keystore token. Idempotent.
+ */
+function initializeMobileSession(): void {
+  if (mobileInitialized) return;
+  mobileInitialized = true;
+  registerSessionClearedHandler(clearMobileSession);
+}
+
 /**
  * Resolve once requests can be addressed: true right away in browsers; on
  * desktop true once this tab is bound to a server, false while it shows the
@@ -51,12 +69,15 @@ export async function waitForApiServer(): Promise<boolean> {
 
 /**
  * Record an authenticated session. Every sign-in path goes through here; on
- * desktop the refresh token is handed to the shell and never read back.
+ * desktop the refresh token is handed to the shell and never read back, on
+ * mobile it goes to the Keychain/Keystore.
  */
 export async function completeNativeSignIn(result: LoginData): Promise<void> {
   writeSessionSnapshot({ accessToken: result.accessToken, sessionID: result.sessionID });
   if (isDesktopApp() && result.refreshToken) {
     await storeSession(result.refreshToken);
+  } else if (isMobileApp() && result.refreshToken) {
+    await storeMobileSession(result.refreshToken);
   }
 }
 

@@ -6,6 +6,7 @@ import { ApiError, apiRequest } from "@/shared/api/http-client";
 import { clearSessionSnapshot, readAccessToken, readSessionRevision, writeSessionSnapshot } from "@/shared/auth/session";
 import { isDesktopApp } from "@/shared/platform";
 import { isShellSessionError, refreshSession } from "@/shared/platform/desktop-shell";
+import { refreshMobileSession, usesMobileSession } from "@/shared/platform/mobile-shell";
 
 // Runtime host for the shared auth state machine (@deeix/core).
 //
@@ -13,6 +14,8 @@ import { isShellSessionError, refreshSession } from "@/shared/platform/desktop-s
 //   - browser: POST /auth/refresh with the HttpOnly cookie, server rotates it.
 //   - desktop: the Tauri shell performs the refresh against the pinned server
 //     using the keychain-held token. The webview never sees that token.
+//   - mobile: the platform layer sends the Keychain/Keystore-held token in the
+//     request body and stores the rotated one (shared/platform/mobile-shell.ts).
 
 const AUTH_REFRESH_LOCK_NAME = "deeix-chat:auth-refresh";
 
@@ -37,6 +40,9 @@ const host: AuthHost = {
         }
         throw error;
       }
+    }
+    if (usesMobileSession()) {
+      return refreshMobileSession();
     }
     const data = await apiRequest<LoginData>("/api/v1/auth/refresh", { method: "POST" });
     return data.accessToken ? { accessToken: data.accessToken, sessionID: data.sessionID } : null;

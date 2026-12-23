@@ -1,0 +1,141 @@
+"use client";
+
+import type { LoginData } from "@/shared/api/auth-types";
+import { ApiError, apiRequest } from "@/shared/api/http-client";
+import { isMobileApp } from "./runtime";
+
+// Bindings for the Capacitor shell (apps/mobile). Plugins are imported lazily so
+// browser and desktop bundles never evaluate them.
+//
+// Credential model (docs/ARCHITECTURE.md §5): the refresh token lives in the iOS
+// Keychain / Android Keystore. Unlike the desktop shell there is no native
+// refresh command, so this module is the only place that reads it back, and
+// only to send it to the pinned server's refresh endpoint. Rotation is written
+// back here as well; the auth state machine only ever sees the access token.
+
+/** Keychain / Keystore key for the refresh token of the pinned server. */
+const REFRESH_TOKEN_KEY = "steadyllm-chat:refresh-token";
+
+/** Custom scheme registered by the native projects (backend providerAuthNativeRedirect). */
+export const MOBILE_OAUTH_REDIRECT_URI = "com.deeix.chat:/oauth/callback";
+/** Client id the backend accepts with MOBILE_OAUTH_REDIRECT_URI (ProviderAuthNativeClientID). */
+export const MOBILE_OAUTH_CLIENT_ID = "com.deeix.chat.native";
+
+export type MobileCredentials = { accessToken: string; sessionID: string };
+
+async function secureStorage() {
+  const { SecureStoragePlugin } = await import("capacitor-secure-storage-plugin");
+  return SecureStoragePlugin;
+}
+
+async function readRefreshToken(): Promise<string> {
+  const storage = await secureStorage();
+  try {
+    const { value } = await storage.get({ key: REFRESH_TOKEN_KEY });
+    return value ?? "";
+  } catch {
+    // The plugin rejects when the key does not exist.
+    return "";
+  }
+}
+
+/** Store the refresh token issued at login or rotated by a refresh. */
+export async function storeMobileSession(refreshToken: string): Promise<void> {
+  if (!refreshToken) return;
+  const storage = await secureStorage();
+  await storage.set({ key: REFRESH_TOKEN_KEY, value: refreshToken });
+}
+
+export async function clearMobileSession(): Promise<void> {
+  const storage = await secureStorage();
+  try {
+    await storage.remove({ key: REFRESH_TOKEN_KEY });
+  } catch {
+    // Nothing stored.
+  }
+}
+
+/**
+ * Rotate the stored refresh token and return short-lived credentials, or null
+ * when no session is stored. The request carries `X-Client-Platform: mobile`
+ * (http-client), so the server reads the token from the body and returns the
+ * rotated one in the response body.
+ */
+export async function refreshMobileSession(): Promise<MobileCredentials | null> {
+  const refreshToken = await readRefreshToken();
+  if (!refreshToken) {
+    return null;
+  }
+  let data: LoginData;
+  try {
+    data = await apiRequest<LoginData>("/api/v1/auth/refresh", { method: "POST", body: { refreshToken } });
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) {
+      // Revoked, expired or reused: the stored token is useless from now on.
+      await clearMobileSession();
+    }
+    throw error;
+  }
+  if (!data.accessToken) {
+    return null;
+  }
+  if (data.refreshToken) {
+    await storeMobileSession(data.refreshToken);
+  }
+  return { accessToken: data.accessToken, sessionID: data.sessionID };
+}
+
+/** Open a URL outside the app webview: an in-app browser sheet (SFSafariViewController / Custom Tabs). */
+export async function openMobileBrowser(url: string): Promise<void> {
+  const { Browser } = await import("@capacitor/browser");
+  await Browser.open({ url, presentationStyle: "popover" });
+}
+
+async function closeMobileBrowser(): Promise<void> {
+  const { Browser } = await import("@capacitor/browser");
+  await Browser.close().catch(() => undefined);
+}
+
+/**
+ * Resolve with the OAuth callback URL when the system opens the app through
+ * MOBILE_OAUTH_REDIRECT_URI. Rejects when `signal` aborts. The shared callback
+ * page verifies the state against the stored request before any exchange.
+ */
+export function waitForMobileOAuthCallback(signal?: AbortSignal): Promise<URL> {
+  return new Promise((resolve, reject) => {
+    let removeListener: (() => void) | null = null;
+    let settled = false;
+    const finish = (action: () => void) => {
+      if (settled) return;
+      settled = true;
+      removeListener?.();
+      signal?.removeEventListener("abort", onAbort);
+      action();
+    };
+    const onAbort = () => finish(() => reject(new DOMException("OAuth sign-in cancelled", "AbortError")));
+    signal?.addEventListener("abort", onAbort, { once: true });
+
+    void import("@capacitor/app").then(async ({ App }) => {
+      const handle = await App.addListener("appUrlOpen", (event) => {
+        let callback: URL;
+        try {
+          callback = new URL(event.url);
+        } catch {
+          return;
+        }
+        if (`${callback.protocol}${callback.pathname}` !== MOBILE_OAUTH_REDIRECT_URI) {
+          return;
+        }
+        void closeMobileBrowser();
+        finish(() => resolve(callback));
+      });
+      removeListener = () => void handle.remove();
+      if (settled) removeListener();
+    }, (error) => finish(() => reject(error)));
+  });
+}
+
+/** True when the refresh path should go through the mobile shell. */
+export function usesMobileSession(): boolean {
+  return isMobileApp();
+}
