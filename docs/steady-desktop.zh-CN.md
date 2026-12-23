@@ -43,10 +43,10 @@ pnpm install --frozen-lockfile
 pnpm --filter @deeix/desktop build:app
 ```
 
-完整构建（`.app`、`.dmg`、更新包 `.app.tar.gz` 及其 `.sig`）。更新包必须签名，所以要带上更新器私钥：
+完整构建（`.app`、`.dmg`、更新包 `.app.tar.gz` 及其 `.sig`）。更新包必须签名，所以要带上更新器私钥；`APPLE_SIGNING_IDENTITY=-` 让 Tauri 对整个 `.app` 做 ad-hoc 签名（不带它时只有链接器签名，`codesign --verify --deep --strict` 不通过，用户下载后可能被提示“已损坏”）：
 
 ```bash
-TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.tauri/steadyllm-chat-updater.key)" TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(cat ~/.tauri/steadyllm-chat-updater.password)" pnpm --filter @deeix/desktop build
+APPLE_SIGNING_IDENTITY=- TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.tauri/steadyllm-chat-updater.key)" TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(cat ~/.tauri/steadyllm-chat-updater.password)" pnpm --filter @deeix/desktop build
 ```
 
 产物在 `apps/desktop/src-tauri/target/release/bundle/`：
@@ -74,7 +74,7 @@ pnpm --filter @deeix/desktop check
 
 ## 3. 代码签名（没有 Apple Developer ID）
 
-目前没有 Apple Developer ID，Tauri 只做 ad-hoc 签名，也没有公证。用户第一次打开时 macOS 会拦截，需要：
+目前没有 Apple Developer ID，构建时用 `APPLE_SIGNING_IDENTITY=-` 做 ad-hoc 签名，没有公证。可以用 `bash apps/desktop/scripts/verify-macos-bundle.sh --arch arm64 <dmg> <app.tar.gz>` 检查产物。用户第一次打开时 macOS 会拦截，需要：
 
 1. 双击打开 `SteadyLLM Chat`，在提示框里点“完成”（不要点“移到废纸篓”）。
 2. 打开“系统设置 → 隐私与安全性”，在“安全性”一栏找到“已阻止使用 SteadyLLM Chat”，点“仍要打开”，输入密码确认。
