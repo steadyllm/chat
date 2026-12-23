@@ -38,15 +38,13 @@ import { MAX_SCREENSHOT_MESSAGES } from "@/features/chat/model/conversation-scre
 import type { ChatModelOption } from "@/features/chat/types/chat-runtime";
 import type { ChatAreaMessage, MessageAttachment, UserMessageEditMode } from "@/features/chat/types/messages";
 import { cn } from "@/lib/utils";
-import { AppLogo, DeeixLogo } from "@/shared/components/app-logo";
+import { AppLogo } from "@/shared/components/app-logo";
 import { ConversationShareExportIconDropdown } from "@/entities/conversation";
 import { useCopyAction } from "@/shared/components/copy-action";
 import type { FileContentLoader } from "@/entities/file";
 import { StreamdownRender } from "@/shared/components/markdown/streamdown-render";
 import { messageUIBlocksText, useUIBlockRegistry } from "@/shared/components/markdown/ui-blocks";
 import { isUIBlockState } from "@/shared/components/markdown/ui-blocks/ui-block-state";
-import { PoweredByDeeix } from "@/shared/components/powered-by-deeix";
-import { useBranding } from "@/shared/config/branding-provider";
 import type { BillingDisplayCurrency } from "@/entities/billing";
 
 function LiveMessageFollower({ activeKey }: { activeKey: string }): null {
@@ -235,8 +233,6 @@ function ChatScreenshotMessageMeta({
 }
 
 function ChatScreenshotBrandMark({ placement }: { placement: "top" | "bottom" }) {
-  const branding = useBranding();
-
   return (
     <div
       className={cn(
@@ -247,20 +243,8 @@ function ChatScreenshotBrandMark({ placement }: { placement: "top" | "bottom" })
       )}
       data-screenshot-only="true"
     >
-      {placement === "top" ? (
-        <>
-          <AppLogo width={65} height={20} className="h-5 w-auto opacity-75" />
-          {branding.logoURL ? <PoweredByDeeix className="text-[10px]" /> : null}
-        </>
-      ) : branding.logoURL ? (
-        <>
-          <AppLogo width={65} height={20} className="h-5 w-auto opacity-75" />
-          <span aria-hidden="true" className="h-4 w-px bg-border" />
-          <DeeixLogo width={65} height={20} className="h-5 w-auto opacity-75" />
-        </>
-      ) : (
-        <DeeixLogo width={65} height={20} className="h-5 w-auto opacity-75" />
-      )}
+      {/* SteadyLLM build: only the site's own logo, no upstream attribution badge. */}
+      <AppLogo width={65} height={20} className="h-5 w-auto opacity-75" />
     </div>
   );
 }

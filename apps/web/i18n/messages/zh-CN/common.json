@@ -161,10 +161,6 @@
     "prerelease": "预览版",
     "stable": "正式版"
   },
-  "attribution": {
-    "poweredBy": "技术支持",
-    "githubLink": "GitHub 上的 DEEIX Chat"
-  },
   "reasoningEffort": {
     "levels": {
       "none": "Off",

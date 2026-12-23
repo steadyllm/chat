@@ -9,7 +9,6 @@ import { Button } from "@/components/ui/button";
 import { HeightTransition } from "@/components/ui/height-transition";
 import { Input } from "@/components/ui/input";
 import { SpinnerLabel } from "@/components/ui/spinner";
-import { CustomBrandAttribution } from "@/shared/components/powered-by-deeix";
 import { useDesktopDistribution } from "@/features/desktop/hooks/use-desktop-distribution";
 import { type DistributionPolicy, isPolicyError } from "@/shared/platform/desktop-distribution";
 import { isShellSessionError } from "@/shared/platform/desktop-shell";
@@ -19,7 +18,7 @@ import { fetchWithHeaderTimeout, isTimeoutError } from "@/shared/lib/fetch-timeo
 
 // Desktop first-run screen, styled as a sibling of the login page:
 //   local   the bundled server, data on this machine, no account needed;
-//   remote  a DEEIX Chat server you or your team operate.
+//   remote  a SteadyLLM Chat server (locked to chat.steadyllm.com by policy).
 // Enterprise policy (enforced by the shell) can prefill or lock the address and
 // turn local mode off; this screen only reflects it.
 
@@ -108,8 +107,6 @@ export function ServerSetup({ onConfigured }: { onConfigured: () => void }) {
           )}
         </HeightTransition>
       </div>
-
-      <CustomBrandAttribution className="fixed bottom-4 right-4" />
     </main>
   );
 }
