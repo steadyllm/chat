@@ -1,5 +1,24 @@
 # apps/desktop
 
+> **SteadyLLM build.** This fork ships as **SteadyLLM Chat**
+> (`com.steadyllm.chat.desktop`) and differs from upstream DEEIX Chat in four ways:
+>
+> - **chat.steadyllm.com only.** A built-in baseline policy (`src/policy.rs`,
+>   below the Windows registry policy) sets `DefaultServerUrl=https://chat.steadyllm.com`,
+>   `LockServerUrl=1` and `DisableLocalMode=1` on every platform, so the setup
+>   screen is locked to that server and there is no local mode.
+> - **No sidecar.** `bundle.externalBin` is gone and `dev` / `build` / `build:app` /
+>   `check` no longer run `build:sidecar` (the script is kept). `sidecar.rs` stays
+>   but is never reached while local mode is disabled.
+> - **CI is off.** The desktop workflows live in `.github/workflows-disabled/`;
+>   releases are built locally on a Mac.
+> - **Own update feed.** The updater polls `https://chat.steadyllm.com/desktop/latest.json`
+>   and verifies with SteadyLLM's own key; manual-update links go to
+>   `https://chat.steadyllm.com/desktop/`.
+>
+> Build and release steps (in Chinese): [docs/steady-desktop.zh-CN.md](../../docs/steady-desktop.zh-CN.md).
+> The rest of this README describes the upstream design, which still applies.
+
 Tauri 2 shell around the `@deeix/web` build. It contains **no business logic**:
 windows, tray, deep links, auto-update and OS keychain access only. If a feature
 needs code here, the right fix is a missing abstraction in `packages/core` or
@@ -509,9 +528,10 @@ config selects a driver that was compiled out.
 
 ## Icons
 
-`src-tauri/icons/mark.png` is the bare "D" mark (black on transparent). From it:
-`source.png` is the 1024² app icon on the macOS grid (824px rounded square in
-the theme's `--background` #f8f8f6, mark in `--foreground` #3d3929 at 82%, transparent margin) —
+`src-tauri/icons/mark.png` is the bare SteadyLLM mark (the coloured cube from
+`推广/assets/logo.svg` in the mirrors repo, on transparent). From it:
+`source.png` is the 1024² app icon on the macOS grid (824px white rounded square,
+radius 185, mark 580px tall, transparent margin) —
 regenerate every platform size with
 `pnpm tauri icon src-tauri/icons/source.png --output src-tauri/icons` and
 delete the generated `android/` and `ios/` folders. `tray.png` is the 44px
