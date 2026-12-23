@@ -77,8 +77,36 @@ export type SubscriptionUserCenterRedirect = {
   awaitingPayment: boolean;
   refreshing: boolean;
   onOpen: () => void;
+  /** Opens the user center's gift card form; null keeps Chat's own redemption dialog. */
+  onRedeem?: (() => void) | null;
   onRefresh: () => void;
 };
+
+function RedeemButton({
+  userCenter,
+  disabled,
+  onOpenRedemptionDialog,
+}: {
+  userCenter: SubscriptionUserCenterRedirect | null;
+  disabled: boolean;
+  onOpenRedemptionDialog: () => void;
+}) {
+  const t = useTranslations("settings.subscriptionPage");
+  if (userCenter?.onRedeem) {
+    return (
+      <Button type="button" variant="outline" onClick={userCenter.onRedeem}>
+        <Ticket className="size-3.5" />
+        {t("userCenter.redeem")}
+      </Button>
+    );
+  }
+  return (
+    <Button type="button" variant="outline" disabled={disabled} onClick={onOpenRedemptionDialog}>
+      <Ticket className="size-3.5" />
+      {t("redemption.open")}
+    </Button>
+  );
+}
 
 function UserCenterPaymentPrompt({ redirect }: { redirect: SubscriptionUserCenterRedirect }) {
   const t = useTranslations("settings.subscriptionPage");
@@ -353,10 +381,7 @@ export function SubscriptionSummary({
                 </p>
               </div>
               <div className="flex shrink-0 items-center gap-2">
-                <Button type="button" variant="outline" disabled={billingLoading || redemptionLoading} onClick={onOpenRedemptionDialog}>
-                  <Ticket className="size-3.5" />
-                  {t("redemption.open")}
-                </Button>
+                <RedeemButton userCenter={userCenter} disabled={billingLoading || redemptionLoading} onOpenRedemptionDialog={onOpenRedemptionDialog} />
                 {userCenter ? (
                   <Button type="button" variant="outline" onClick={userCenter.onOpen}>
                     <ArrowUpRight className="size-3.5" />
@@ -461,10 +486,7 @@ export function SubscriptionSummary({
               title={t("usageBilling.title")}
               action={
                 <div className="flex items-center gap-2">
-                  <Button type="button" variant="outline" disabled={billingLoading || redemptionLoading} onClick={onOpenRedemptionDialog}>
-                    <Ticket className="size-3.5" />
-                    {t("redemption.open")}
-                  </Button>
+                  <RedeemButton userCenter={userCenter} disabled={billingLoading || redemptionLoading} onOpenRedemptionDialog={onOpenRedemptionDialog} />
                   {userCenter ? <UserCenterTopUpButton redirect={userCenter} /> : topUpVisible ? (
                     <Button type="button" variant="outline" disabled={billingLoading || topUpLoading} onClick={onOpenTopUpDialog}>
                       <Banknote className="size-3.5" />

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 // features/shell/model/user-menu-links.ts re-exports resolveUserMenuLink from this shared module.
-import { pickPortalLink, resolveSubscriptionLink, resolveUserMenuLink } from "../shared/config/branding-links.ts";
+import { pickPortalLink, resolveRedeemLink, resolveSubscriptionLink, resolveUserMenuLink } from "../shared/config/branding-links.ts";
 import { SETTINGS_SECTIONS, resolveSettingsSectionFromPath } from "../features/settings/model/settings-sections.ts";
 
 const fallback = "https://my.steadyllm.com/";
@@ -35,6 +35,20 @@ test("unsafe subscription links fall back to the built-in destination", () => {
     assert.equal(resolveSubscriptionLink(value, subscriptionFallback), subscriptionFallback);
   }
   assert.equal(resolveSubscriptionLink("javascript:alert(1)", undefined), null);
+});
+
+test("gift cards are redeemed in the user center while it takes payments", () => {
+  assert.equal(resolveRedeemLink(subscriptionFallback, " https://portal.example.com/ ", fallback), "https://portal.example.com/");
+  assert.equal(resolveRedeemLink(subscriptionFallback, undefined, fallback), fallback);
+});
+
+test("without a subscription link Chat keeps its own redemption dialog", () => {
+  assert.equal(resolveRedeemLink(null, "https://portal.example.com/", fallback), null);
+});
+
+test("an unsafe user center link never becomes the redeem destination", () => {
+  assert.equal(resolveRedeemLink(subscriptionFallback, "javascript:alert(1)", undefined), null);
+  assert.equal(resolveRedeemLink(subscriptionFallback, "https://user:pass@example.com/", fallback), fallback);
 });
 
 test("about is not an available user settings section", () => {
