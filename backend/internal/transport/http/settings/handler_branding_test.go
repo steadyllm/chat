@@ -19,7 +19,7 @@ func TestGetBrandingReturnsRuntimeConfig(t *testing.T) {
 		BrandDescription:           "Example description",
 		BrandLogoURL:               "https://cdn.example.com/logo.svg",
 		BrandUserCenterURL:         "https://portal.example.com/account",
-		BrandSubscriptionURL:       "https://portal.example.com/#/plan?category=chat",
+		BrandSubscriptionURL:       "https://portal.example.com/#/plan?product=chat",
 		BrandContactURL:            "https://support.example.com/contact",
 		BrandFaviconURL:            "https://cdn.example.com/favicon.ico",
 		BrandPWAIcon192URL:         "https://cdn.example.com/icon-192.png",
@@ -49,7 +49,7 @@ func TestGetBrandingReturnsRuntimeConfig(t *testing.T) {
 		body.Data.UserCenterURL != "https://portal.example.com/account" || body.Data.ContactURL != "https://support.example.com/contact" {
 		t.Fatalf("unexpected branding response: %+v", body.Data)
 	}
-	if body.Data.SubscriptionURL != "https://portal.example.com/#/plan?category=chat" {
+	if body.Data.SubscriptionURL != "https://portal.example.com/#/plan?product=chat" {
 		t.Fatalf("unexpected subscription URL: %q", body.Data.SubscriptionURL)
 	}
 }

@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 // features/shell/model/user-menu-links.ts re-exports resolveUserMenuLink from this shared module.
-import { resolveSubscriptionLink, resolveUserMenuLink } from "../shared/config/branding-links.ts";
+import { pickPortalLink, resolveSubscriptionLink, resolveUserMenuLink } from "../shared/config/branding-links.ts";
 import { SETTINGS_SECTIONS, resolveSettingsSectionFromPath } from "../features/settings/model/settings-sections.ts";
 
 const fallback = "https://my.steadyllm.com/";
-const subscriptionFallback = "https://my.steadyllm.com/#/plan?category=chat";
+const subscriptionFallback = "https://my.steadyllm.com/#/plan?product=chat";
 
 test("user-menu destinations accept valid HTTP(S) links", () => {
   assert.equal(resolveUserMenuLink(" https://portal.example.com/account ", fallback), "https://portal.example.com/account");
@@ -21,7 +21,7 @@ test("unsafe or unavailable branding links fall back to the official destination
 });
 
 test("subscription link keeps the hash route and query", () => {
-  assert.equal(resolveSubscriptionLink(" https://portal.example.com/#/plan?category=chat ", subscriptionFallback), "https://portal.example.com/#/plan?category=chat");
+  assert.equal(resolveSubscriptionLink(" https://portal.example.com/#/plan?product=chat ", subscriptionFallback), "https://portal.example.com/#/plan?product=chat");
   assert.equal(resolveSubscriptionLink(undefined, subscriptionFallback), subscriptionFallback);
 });
 
@@ -41,4 +41,15 @@ test("about is not an available user settings section", () => {
   assert.equal(SETTINGS_SECTIONS.some((section) => section.id === "about"), false);
   assert.equal(resolveSettingsSectionFromPath("/settings/about", "/settings"), null);
   assert.equal(resolveSettingsSectionFromPath("/settings/general", "/settings")?.id, "general");
+});
+
+test("portal sign-in links are used only on the user center's own origin", () => {
+  const signIn = "https://my.steadyllm.com/#/login?redirect=plan%3Fproduct%3Dchat&verify=abc";
+  assert.equal(pickPortalLink(signIn, subscriptionFallback), signIn);
+  assert.equal(pickPortalLink("", subscriptionFallback), subscriptionFallback);
+  assert.equal(pickPortalLink(null, subscriptionFallback), subscriptionFallback);
+  assert.equal(pickPortalLink("https://evil.example.com/#/login?verify=abc", subscriptionFallback), subscriptionFallback);
+  assert.equal(pickPortalLink("http://my.steadyllm.com/#/login?verify=abc", subscriptionFallback), subscriptionFallback);
+  assert.equal(pickPortalLink("https://user:pass@my.steadyllm.com/", subscriptionFallback), subscriptionFallback);
+  assert.equal(pickPortalLink("javascript:alert(1)", subscriptionFallback), subscriptionFallback);
 });

@@ -24,7 +24,7 @@ services:
       GEOIP_PROVIDER: none
       OTEL_ENABLED: "false"
       STEADY_PORTAL_URL: https://my.steadyllm.com/
-      STEADY_SUBSCRIPTION_URL: https://my.steadyllm.com/#/plan?category=chat
+      STEADY_SUBSCRIPTION_URL: https://my.steadyllm.com/#/plan?product=chat
       STEADY_CONTACT_URL: https://www.steadyllm.com/contact/
       TZ: UTC
     ports:

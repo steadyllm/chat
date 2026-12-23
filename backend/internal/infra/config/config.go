@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,7 +22,8 @@ const (
 	defaultAppName                      = "DEEIX Chat"
 	defaultBrandTitle                   = "DEEIX Chat"
 	defaultUserCenterURL                = "https://my.steadyllm.com/"
-	defaultSubscriptionURL              = "https://my.steadyllm.com/#/plan?category=chat"
+	defaultSubscriptionURL              = "https://my.steadyllm.com/#/plan?product=chat"
+	defaultPortalHandoffProvider        = "steadyllm"
 	defaultContactURL                   = "https://www.steadyllm.com/contact/"
 	defaultBrandShortName               = "DEEIX"
 	defaultBrandDescription             = "DEEIX Chat is a multi-model AI conversation system."
@@ -271,6 +273,7 @@ type yamlConfig struct {
 		LogoURL               string `yaml:"logo_url"`
 		UserCenterURL         string `yaml:"user_center_url"`
 		SubscriptionURL       string `yaml:"subscription_url"`
+		PortalHandoffProvider string `yaml:"portal_handoff_provider"`
 		ContactURL            string `yaml:"contact_url"`
 		FaviconURL            string `yaml:"favicon_url"`
 		PWAIcon192URL         string `yaml:"pwa_icon_192_url"`
@@ -382,6 +385,7 @@ type Config struct {
 	BrandLogoURL               string
 	BrandUserCenterURL         string
 	BrandSubscriptionURL       string // 非空时订阅页的购买、续费、升级和充值入口跳转到用户中心；为空时保留 Chat 自带支付
+	BrandPortalHandoffProvider string // 用于免登录进入用户中心的身份源 slug；为空时关闭，入口照常打开用户中心
 	BrandContactURL            string
 	BrandFaviconURL            string
 	BrandPWAIcon192URL         string
@@ -642,6 +646,7 @@ func Load() Config {
 		BrandLogoURL:                 strings.TrimSpace(yc.Branding.LogoURL),
 		BrandUserCenterURL:           safeBrandLinkURL(envOrNonEmpty("STEADY_PORTAL_URL", yc.Branding.UserCenterURL, defaultUserCenterURL), defaultUserCenterURL),
 		BrandSubscriptionURL:         optionalBrandLinkURL(envOrNonEmpty("STEADY_SUBSCRIPTION_URL", yc.Branding.SubscriptionURL, defaultSubscriptionURL), defaultSubscriptionURL),
+		BrandPortalHandoffProvider:   portalHandoffProvider(envOrNonEmpty("STEADY_PORTAL_HANDOFF_PROVIDER", yc.Branding.PortalHandoffProvider, defaultPortalHandoffProvider)),
 		BrandContactURL:              safeBrandLinkURL(envOrNonEmpty("STEADY_CONTACT_URL", yc.Branding.ContactURL, defaultContactURL), defaultContactURL),
 		BrandFaviconURL:              valueOrDefault(yc.Branding.FaviconURL, defaultBrandFaviconURL),
 		BrandPWAIcon192URL:           valueOrDefault(yc.Branding.PWAIcon192URL, defaultBrandPWAIcon192URL),
@@ -1045,6 +1050,21 @@ func safeBrandLinkURL(raw, fallback string) string {
 }
 
 // optionalBrandLinkURL 与 safeBrandLinkURL 相同，但 off、none、disabled 表示关闭该链接并返回空字符串。
+var portalHandoffProviderPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
+
+// portalHandoffProvider 规范化免登录跳转使用的身份源 slug；off/none/disabled 关闭，非法值回退默认。
+func portalHandoffProvider(raw string) string {
+	value := strings.ToLower(strings.TrimSpace(raw))
+	switch value {
+	case "off", "none", "disabled":
+		return ""
+	}
+	if !portalHandoffProviderPattern.MatchString(value) {
+		return defaultPortalHandoffProvider
+	}
+	return value
+}
+
 func optionalBrandLinkURL(raw, fallback string) string {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "off", "none", "disabled":

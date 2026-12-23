@@ -3440,6 +3440,22 @@ export interface PlatformFileDeleteResponseDoc {
   errorMsg: string;
 }
 
+export interface PortalHandoffRequest {
+  /** Target 为 subscription（Chat 套餐页）或 user_center（用户中心首页）。 */
+  target: "subscription" | "user_center";
+}
+
+export interface PortalHandoffResponse {
+  fallback: boolean;
+  reason?: string;
+  url: string;
+}
+
+export interface PortalHandoffResponseDoc {
+  data: PortalHandoffResponse;
+  errorMsg: string;
+}
+
 export interface PromptPresetDataResponse {
   promptPreset: PromptPresetResponse;
 }
@@ -11381,6 +11397,22 @@ export namespace Me {
     export type RequestBody = never;
     export type RequestHeaders = {};
     export type ResponseBody = PatchMeResponseDoc;
+  }
+
+  /**
+   * @description 用当前用户保存的 SteadyLLM 授权向 Core 申请 60 秒内有效、只能使用一次的用户中心登录链接；无法免登录时返回 fallback，由客户端打开普通链接
+   * @tags auth
+   * @name PortalHandoffCreate
+   * @summary 生成免登录进入用户中心的一次性链接
+   * @request POST:/me/portal-handoff
+   * @secure
+   */
+  export namespace PortalHandoffCreate {
+    export type RequestParams = {};
+    export type RequestQuery = {};
+    export type RequestBody = PortalHandoffRequest;
+    export type RequestHeaders = {};
+    export type ResponseBody = PortalHandoffResponseDoc;
   }
 
   /**

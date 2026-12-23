@@ -17,6 +17,7 @@ var secretColumns = map[repository.SecretField]struct{ table, column string }{
 	repository.SecretFieldPersonalProviderAPIKey: {"llm_user_providers", "api_key_enc"},
 	repository.SecretFieldMCPAuthToken:           {"mcp_servers", "auth_token_enc"},
 	repository.SecretFieldIdentityProviderSecret: {"identity_providers", "client_secret_encrypted"},
+	repository.SecretFieldIdentityRefreshToken:   {"identity_user_links", "oauth_refresh_token_encrypted"},
 	repository.SecretFieldTOTPSecret:             {"identity_mfa_settings", "totp_secret_encrypted"},
 	repository.SecretFieldModerationText:         {"content_moderation_events", "encrypted_text"},
 	repository.SecretFieldSystemSetting:          {"system_settings", "value"},
@@ -25,6 +26,7 @@ var secretColumns = map[repository.SecretField]struct{ table, column string }{
 // bindingColumns 列出密文绑定到记录的字段还需读取的列，见 repository.StoredSecret。
 var bindingColumns = map[repository.SecretField]string{
 	repository.SecretFieldPersonalProviderAPIKey: ", owner_user_id, public_id",
+	repository.SecretFieldIdentityRefreshToken:   ", user_id AS owner_user_id",
 }
 
 // Repo 实现 repository.SecretRotationRepository。

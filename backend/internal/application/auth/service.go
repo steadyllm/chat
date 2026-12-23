@@ -48,6 +48,7 @@ type Service struct {
 	auditWriter          auditWriter
 	avatarFileValidator  avatarFileValidator
 	providerAuthBridge   repository.ProviderAuthBridgeRepository
+	identityOAuthTokens  repository.IdentityOAuthTokenRepository
 }
 
 // GeoResolver 解析客户端 IP 的地理与网络归属信息。
