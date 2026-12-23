@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Group Policy template for DEEIX Chat (desktop).
+  Group Policy template for SteadyLLM Chat (desktop).
   Copy DEEIXChat.admx to %SystemRoot%\PolicyDefinitions (or the domain's
   Central Store, \\<domain>\SYSVOL\<domain>\Policies\PolicyDefinitions) and the
   en-US / zh-CN folders' .adml files into the matching language folders.
 
-  Values are written to SOFTWARE\Policies\DEEIX\Chat under HKLM (Computer
+  Values are written to SOFTWARE\Policies\SteadyLLM\Chat under HKLM (Computer
   Configuration) or HKCU (User Configuration). The app reads them at start-up;
   a value set under HKLM wins over the same value under HKCU. The three proxy
   values are one setting: whichever hive sets ProxyMode decides all three.
@@ -31,7 +31,7 @@
             displayName="$(string.DefaultServerUrl)"
             explainText="$(string.DefaultServerUrl_Explain)"
             presentation="$(presentation.DefaultServerUrl)"
-            key="SOFTWARE\Policies\DEEIX\Chat">
+            key="SOFTWARE\Policies\SteadyLLM\Chat">
       <parentCategory ref="DEEIXChat" />
       <supportedOn ref="SUPPORTED_Windows10" />
       <elements>
@@ -42,7 +42,7 @@
     <policy name="LockServerUrl" class="Both"
             displayName="$(string.LockServerUrl)"
             explainText="$(string.LockServerUrl_Explain)"
-            key="SOFTWARE\Policies\DEEIX\Chat"
+            key="SOFTWARE\Policies\SteadyLLM\Chat"
             valueName="LockServerUrl">
       <parentCategory ref="DEEIXChat" />
       <supportedOn ref="SUPPORTED_Windows10" />
@@ -57,7 +57,7 @@
     <policy name="DisableLocalMode" class="Both"
             displayName="$(string.DisableLocalMode)"
             explainText="$(string.DisableLocalMode_Explain)"
-            key="SOFTWARE\Policies\DEEIX\Chat"
+            key="SOFTWARE\Policies\SteadyLLM\Chat"
             valueName="DisableLocalMode">
       <parentCategory ref="DEEIXChat" />
       <supportedOn ref="SUPPORTED_Windows10" />
@@ -72,7 +72,7 @@
     <policy name="DisableAutoUpdate" class="Both"
             displayName="$(string.DisableAutoUpdate)"
             explainText="$(string.DisableAutoUpdate_Explain)"
-            key="SOFTWARE\Policies\DEEIX\Chat"
+            key="SOFTWARE\Policies\SteadyLLM\Chat"
             valueName="DisableAutoUpdate">
       <parentCategory ref="DEEIXChat" />
       <supportedOn ref="SUPPORTED_Windows10" />
@@ -89,7 +89,7 @@
             displayName="$(string.ProxySettings)"
             explainText="$(string.ProxySettings_Explain)"
             presentation="$(presentation.ProxySettings)"
-            key="SOFTWARE\Policies\DEEIX\Chat">
+            key="SOFTWARE\Policies\SteadyLLM\Chat">
       <parentCategory ref="DEEIXChat" />
       <supportedOn ref="SUPPORTED_Windows10" />
       <elements>

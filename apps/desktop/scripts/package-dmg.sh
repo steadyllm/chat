@@ -29,8 +29,8 @@ if [[ -n "${SIGN_AND_NOTARIZE_SCRIPT_URL:-}" &&
       aarch64|arm64) arch=arm64 ;;
       x64|x86_64|amd64) arch=x64 ;;
     esac
-    release_stem="DEEIX-Chat-$version-macos-$arch"
-  elif [[ "$dmg_name" =~ ^DEEIX-Chat-(.+)-macos-(arm64|x64)\.dmg$ ]]; then
+    release_stem="SteadyLLM-Chat-$version-macos-$arch"
+  elif [[ "$dmg_name" =~ ^SteadyLLM-Chat-(.+)-macos-(arm64|x64)\.dmg$ ]]; then
     release_stem="${dmg_name%.dmg}"
   else
     fail "cannot derive a versioned release name from $dmg_name"

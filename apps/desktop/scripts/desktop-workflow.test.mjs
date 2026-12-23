@@ -8,7 +8,13 @@ import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
-const workflow = (name) => readFileSync(join(root, ".github", "workflows", `${name}.yml`), "utf8");
+// The SteadyLLM fork keeps the desktop workflows in .github/workflows-disabled
+// (GitHub Actions is turned off; see apps/desktop/README.md), so read them from
+// wherever they currently live.
+const workflowPath = (name) =>
+  [join(root, ".github", "workflows", `${name}.yml`), join(root, ".github", "workflows-disabled", `${name}.yml`)]
+    .find((path) => existsSync(path)) ?? join(root, ".github", "workflows", `${name}.yml`);
+const workflow = (name) => readFileSync(workflowPath(name), "utf8");
 const release = workflow("desktop-release");
 const prepare = workflow("desktop-prepare");
 const shellTest = process.platform === "win32" ? nodeTest.skip : nodeTest;

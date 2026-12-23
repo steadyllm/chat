@@ -11,23 +11,23 @@ const test = process.platform === "win32" ? nodeTest.skip : nodeTest;
 // Exercise macOS's system Bash 3.2 locally; Linux CI also runs these tests.
 const bash = process.platform === "darwin" ? "/bin/bash" : "bash";
 
-function fixture(t, arch = "x86_64") {
+function fixture(t, arch = "x86_64", { sidecar = true } = {}) {
   const root = mkdtempSync(join(tmpdir(), "macos-verification-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const bin = join(root, "bin");
   const source = join(root, "source");
-  const app = join(source, "DEEIX Chat.app");
-  const dmg = join(root, "DEEIX Chat.dmg");
-  const archive = join(root, "DEEIX Chat.app.tar.gz");
+  const app = join(source, "SteadyLLM Chat.app");
+  const dmg = join(root, "SteadyLLM Chat.dmg");
+  const archive = join(root, "SteadyLLM Chat.app.tar.gz");
   const log = join(root, "calls.jsonl");
   const temp = join(root, "temp");
   mkdirSync(bin);
   mkdirSync(temp);
   mkdirSync(join(app, "Contents", "MacOS"), { recursive: true });
   writeFileSync(join(app, "Contents", "Info.plist"), JSON.stringify({ LSMinimumSystemVersion: "12.0", CFBundleExecutable: "app" }));
-  for (const name of ["app", "deeix-chat-server"]) writeFileSync(join(app, "Contents", "MacOS", name), "fixture");
+  for (const name of sidecar ? ["app", "deeix-chat-server"] : ["app"]) writeFileSync(join(app, "Contents", "MacOS", name), "fixture");
   writeFileSync(dmg, "fixture");
-  execFileSync("tar", ["-czf", archive, "-C", source, "DEEIX Chat.app"]);
+  execFileSync("tar", ["-czf", archive, "-C", source, "SteadyLLM Chat.app"]);
   const stub = `#!${process.execPath}
 const fs = require('node:fs');
 const path = require('node:path');
@@ -68,8 +68,8 @@ switch (tool) {
     console.error('accepted\\nsource=Notarized Developer ID');
     break;
   case 'hdiutil':
-    if (args[0] === 'attach') fs.cpSync(env.TEST_SOURCE_APP, path.join(args[args.indexOf('-mountpoint') + 1], 'DEEIX Chat.app'), { recursive: true });
-    else if (args[0] === 'detach') fs.rmSync(path.join(file, 'DEEIX Chat.app'), { recursive: true });
+    if (args[0] === 'attach') fs.cpSync(env.TEST_SOURCE_APP, path.join(args[args.indexOf('-mountpoint') + 1], 'SteadyLLM Chat.app'), { recursive: true });
+    else if (args[0] === 'detach') fs.rmSync(path.join(file, 'SteadyLLM Chat.app'), { recursive: true });
     else throw new Error('unexpected disk image operation');
     break;
   default: throw new Error('unexpected tool: ' + tool);
@@ -161,4 +161,13 @@ test("ad-hoc builds still check the shipped apps without requiring Developer ID 
   const calls = f.calls();
   assert.equal(calls.some(({ tool }) => ["xcrun", "spctl"].includes(tool)), false);
   assert.equal(calls.filter(({ tool, args }) => tool === "codesign" && args.includes("--verify")).length, 2);
+});
+
+test("a bundle without the sidecar (the SteadyLLM build) verifies only the app binary", (t) => {
+  const f = fixture(t, "arm64", { sidecar: false });
+  const result = f.run({ APPLE_TEAM_ID: "" });
+  assert.equal(result.status, 0, result.stderr + result.stdout);
+  const lipo = f.calls().filter(({ tool }) => tool === "lipo");
+  assert.equal(lipo.length, 2, "one app binary per artifact");
+  assert.ok(lipo.every(({ args }) => args.at(-1).endsWith("/MacOS/app")));
 });

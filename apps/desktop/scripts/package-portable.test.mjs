@@ -61,12 +61,12 @@ function readZip(file) {
 }
 
 test("asset names follow the release convention", () => {
-  assert.equal(portableAssetName("0.4.4"), "DEEIX-Chat-0.4.4-windows-x64-portable.zip");
+  assert.equal(portableAssetName("0.4.4"), "SteadyLLM-Chat-0.4.4-windows-x64-portable.zip");
   assert.equal(
     portableAssetName("0.4.4-beta.2", { offline: true }),
-    "DEEIX-Chat-0.4.4-beta.2-windows-x64-portable-offline.zip",
+    "SteadyLLM-Chat-0.4.4-beta.2-windows-x64-portable-offline.zip",
   );
-  assert.equal(portableAssetName("1.0.0", { arch: "arm64" }), "DEEIX-Chat-1.0.0-windows-arm64-portable.zip");
+  assert.equal(portableAssetName("1.0.0", { arch: "arm64" }), "SteadyLLM-Chat-1.0.0-windows-arm64-portable.zip");
   assert.equal(archFromTriple("x86_64-pc-windows-msvc"), "x64");
   assert.equal(archFromTriple("aarch64-pc-windows-msvc"), "arm64");
   assert.throws(() => archFromTriple("riscv64gc-unknown-linux-gnu"));
@@ -84,6 +84,8 @@ test("finds the build outputs, preferring the bundler-signed sidecar", () => {
     writeFileSync(join(dir, "Cargo.toml"), `[package]\nname = "app-bin"\n`);
     assert.throws(() => findBuildOutputs(dir), /app-bin\.exe/);
     const plain = touch(join(dir, "target", "release", "app-bin.exe"));
+    // No sidecar built (the SteadyLLM build): the exe alone is enough.
+    assert.deepEqual(findBuildOutputs(dir), { exe: plain, sidecar: null });
     const copied = touch(join(dir, "target", "release", "deeix-chat-server.exe"));
     assert.deepEqual(findBuildOutputs(dir), { exe: plain, sidecar: copied });
     const signed = touch(join(dir, "binaries", "deeix-chat-server-x86_64-pc-windows-msvc.exe"));
@@ -92,6 +94,17 @@ test("finds the build outputs, preferring the bundler-signed sidecar", () => {
     const triple = touch(join(dir, "target", "x86_64-pc-windows-msvc", "release", "app-bin.exe"));
     utimesSync(plain, new Date(1_000_000), new Date(1_000_000));
     assert.equal(findBuildOutputs(dir).exe, triple);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("packs no sidecar entry when the build has none", () => {
+  const dir = scratch();
+  try {
+    const exe = touch(join(dir, "deeix-chat-desktop.exe"), "MZ app");
+    const names = planEntries({ exe, sidecar: null, version: "1.2.3" }).map((e) => e.name);
+    assert.deepEqual(names, ["SteadyLLM Chat/", `SteadyLLM Chat/${APP_EXE}`, "SteadyLLM Chat/portable", "SteadyLLM Chat/README.txt"]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -123,14 +136,14 @@ test("packs the portable layout under one folder with a space in its name", () =
     const entries = readZip(out);
     assert.deepEqual(
       entries.map((e) => e.name),
-      ["DEEIX Chat/", `DEEIX Chat/${APP_EXE}`, "DEEIX Chat/deeix-chat-server.exe", "DEEIX Chat/portable", "DEEIX Chat/README.txt"],
+      ["SteadyLLM Chat/", `SteadyLLM Chat/${APP_EXE}`, "SteadyLLM Chat/deeix-chat-server.exe", "SteadyLLM Chat/portable", "SteadyLLM Chat/README.txt"],
     );
     const byName = Object.fromEntries(entries.map((e) => [e.name, e]));
-    assert.ok(byName["DEEIX Chat/"].dirAttr);
-    assert.equal(byName[`DEEIX Chat/${APP_EXE}`].data.toString(), "MZ app ".repeat(1000));
-    assert.equal(byName["DEEIX Chat/portable"].data.toString(), MARKER_TEXT);
-    const readme = byName["DEEIX Chat/README.txt"].data.toString("utf8");
-    assert.match(readme, /DEEIX Chat 1\.2\.3/);
+    assert.ok(byName["SteadyLLM Chat/"].dirAttr);
+    assert.equal(byName[`SteadyLLM Chat/${APP_EXE}`].data.toString(), "MZ app ".repeat(1000));
+    assert.equal(byName["SteadyLLM Chat/portable"].data.toString(), MARKER_TEXT);
+    const readme = byName["SteadyLLM Chat/README.txt"].data.toString("utf8");
+    assert.match(readme, /SteadyLLM Chat 1\.2\.3/);
     assert.ok(!readme.includes("webview2\" folder"), "online package does not claim a bundled runtime");
 
     // Same inputs and timestamp: byte-identical archive.
@@ -142,7 +155,7 @@ test("packs the portable layout under one folder with a space in its name", () =
     // Cross-check with the system unzip where available.
     if (spawnSync("unzip", ["-v"]).status === 0) {
       const listing = execFileSync("unzip", ["-l", out], { encoding: "utf8" });
-      assert.match(listing, /DEEIX Chat\/DEEIX Chat\.exe/);
+      assert.match(listing, /SteadyLLM Chat\/SteadyLLM Chat\.exe/);
       assert.equal(spawnSync("unzip", ["-tq", out]).status, 0);
     }
   } finally {
@@ -160,10 +173,10 @@ test("the offline variant carries the flattened WebView2 runtime", () => {
     touch(join(cab, "Locales", "zh-CN.pak"), "pak");
     const entries = planEntries({ exe, sidecar, version: "1.2.3", webview2: join(dir, "expanded") });
     const names = entries.map((e) => e.name);
-    assert.ok(names.includes("DEEIX Chat/webview2/"));
-    assert.ok(names.includes("DEEIX Chat/webview2/msedgewebview2.exe"));
-    assert.ok(names.includes("DEEIX Chat/webview2/Locales/"));
-    assert.ok(names.includes("DEEIX Chat/webview2/Locales/zh-CN.pak"));
+    assert.ok(names.includes("SteadyLLM Chat/webview2/"));
+    assert.ok(names.includes("SteadyLLM Chat/webview2/msedgewebview2.exe"));
+    assert.ok(names.includes("SteadyLLM Chat/webview2/Locales/"));
+    assert.ok(names.includes("SteadyLLM Chat/webview2/Locales/zh-CN.pak"));
     assert.ok(names.every((n) => !n.includes("\\") && !n.includes("FixedVersionRuntime")));
     const readme = entries.find((e) => e.name.endsWith("README.txt")).content;
     assert.match(readme, /private copy is included/);
@@ -184,7 +197,7 @@ test("README covers requirements, data, credentials, updates and removal in both
     "Credential Manager",
     "never updates itself",
     "sign out of every server",
-    "com.deeix.chat.desktop.portable-",
+    "com.steadyllm.chat.desktop.portable-",
     "系统要求",
     "凭据管理器",
     "彻底删除",

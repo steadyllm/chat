@@ -31,6 +31,15 @@ test("refuses versions Windows Installer cannot represent", () => {
   }
 });
 
+test("SteadyLLM Chat has its own MSI product family and update feed", () => {
+  const tauri = JSON.parse(readFileSync(join(dirname(script), "..", "src-tauri", "tauri.conf.json"), "utf8"));
+  assert.equal(tauri.bundle.windows.wix.upgradeCode, "d68b9d52-bebe-483e-ab25-2d4df5d65c40");
+  assert.notEqual(tauri.bundle.windows.wix.upgradeCode, "416f18c0-1adb-51dc-ba68-b574720eb9bc");
+  assert.equal(tauri.identifier, "com.steadyllm.chat.desktop");
+  assert.deepEqual(tauri.plugins.updater.endpoints, ["https://chat.steadyllm.com/desktop/latest.json"]);
+  assert.equal(tauri.bundle.externalBin, undefined);
+});
+
 test("stable builds keep the configured updater endpoint", () => {
   assert.deepEqual(releaseConfig({ version: "0.5.0", channel: "stable", repository: "o/r" }), {
     bundle: { windows: { wix: { version: "0.5.0" } } },
@@ -38,9 +47,9 @@ test("stable builds keep the configured updater endpoint", () => {
 });
 
 test("beta builds poll the rolling desktop-beta manifest", () => {
-  const config = releaseConfig({ version: "0.5.0-beta.3", channel: "beta", repository: "DEEIX-AI/DEEIX-Chat" });
+  const config = releaseConfig({ version: "0.5.0-beta.3", channel: "beta", repository: "steadyllm/chat" });
   assert.deepEqual(config.plugins.updater.endpoints, [
-    "https://github.com/DEEIX-AI/DEEIX-Chat/releases/download/desktop-beta/latest.json",
+    "https://github.com/steadyllm/chat/releases/download/desktop-beta/latest.json",
   ]);
   assert.equal(config.bundle.windows.wix.version, "0.5.0.3");
   assert.throws(() => releaseConfig({ version: "0.5.0-beta.3", channel: "beta" }), /repository/);

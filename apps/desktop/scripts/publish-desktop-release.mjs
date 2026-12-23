@@ -56,7 +56,7 @@ export function existingDraft(releases, tag) {
 }
 
 function releaseNotes(version) {
-  const stem = `DEEIX-Chat-${version}`;
+  const stem = `SteadyLLM-Chat-${version}`;
   return `### ⏬ Download
 
 | Platform | Download |

@@ -13,28 +13,28 @@ import { assembleRelease, existingDraft, releaseManifest } from "./publish-deskt
 const script = join(dirname(fileURLToPath(import.meta.url)), "publish-desktop-release.mjs");
 const version = "1.2.3-beta.4";
 const tag = `v${version}`;
-const repository = "DEEIX-AI/DEEIX-Chat";
+const repository = "steadyllm/chat";
 const sha = "a".repeat(40);
-const prefix = `DEEIX-Chat-${version}`;
+const prefix = `SteadyLLM-Chat-${version}`;
 
 // Examples of the actual Tauri/portable filenames, independent of the staging
 // implementation. The manifest must retain the keys used by existing installs.
 const bundles = {
   "macos-arm64": [
-    [`dmg/DEEIX Chat_${version}_aarch64.dmg`, "macos-arm64.dmg"],
-    ["macos/DEEIX Chat.app.tar.gz", "macos-arm64-updater.tar.gz", ["darwin-aarch64", "darwin-aarch64-app"]],
+    [`dmg/SteadyLLM Chat_${version}_aarch64.dmg`, "macos-arm64.dmg"],
+    ["macos/SteadyLLM Chat.app.tar.gz", "macos-arm64-updater.tar.gz", ["darwin-aarch64", "darwin-aarch64-app"]],
   ],
   "macos-x64": [
-    [`dmg/DEEIX Chat_${version}_x64.dmg`, "macos-x64.dmg"],
-    ["macos/DEEIX Chat.app.tar.gz", "macos-x64-updater.tar.gz", ["darwin-x86_64", "darwin-x86_64-app"]],
+    [`dmg/SteadyLLM Chat_${version}_x64.dmg`, "macos-x64.dmg"],
+    ["macos/SteadyLLM Chat.app.tar.gz", "macos-x64-updater.tar.gz", ["darwin-x86_64", "darwin-x86_64-app"]],
   ],
   "linux-x64": [
-    [`deb/DEEIX Chat_${version}_amd64.deb`, "linux-x64.deb", ["linux-x86_64-deb"]],
-    [`appimage/DEEIX Chat_${version}_amd64.AppImage`, "linux-x64.AppImage", ["linux-x86_64", "linux-x86_64-appimage"]],
+    [`deb/SteadyLLM Chat_${version}_amd64.deb`, "linux-x64.deb", ["linux-x86_64-deb"]],
+    [`appimage/SteadyLLM Chat_${version}_amd64.AppImage`, "linux-x64.AppImage", ["linux-x86_64", "linux-x86_64-appimage"]],
   ],
   "windows-x64": [
-    [`nsis/DEEIX Chat_${version}_x64-setup.exe`, "windows-x64-setup.exe", ["windows-x86_64", "windows-x86_64-nsis"]],
-    [`msi/DEEIX Chat_${version}_x64_en-US.msi`, "windows-x64.msi", ["windows-x86_64-msi"]],
+    [`nsis/SteadyLLM Chat_${version}_x64-setup.exe`, "windows-x64-setup.exe", ["windows-x86_64", "windows-x86_64-nsis"]],
+    [`msi/SteadyLLM Chat_${version}_x64_en-US.msi`, "windows-x64.msi", ["windows-x86_64-msi"]],
     [`portable/${prefix}-windows-x64-portable.zip`, "windows-x64-portable.zip"],
   ],
 };
@@ -108,7 +108,7 @@ test("a missing updater signature prevents staging any files for that platform",
 test("rejects stale versions and multiple bundles instead of guessing which installer to ship", (t) => {
   const f = fixture(t);
   const directory = join(f.root, "macos-arm64", "dmg");
-  f.write(join(directory, "DEEIX Chat_0.0.1_aarch64.dmg"), "stale");
+  f.write(join(directory, "SteadyLLM Chat_0.0.1_aarch64.dmg"), "stale");
   assert.throws(() => f.collect("macos-arm64"), /expected one/);
   rmSync(join(f.root, "macos-arm64", bundles["macos-arm64"][0][0]));
   assert.throws(() => f.collect("macos-arm64"), /does not match version/);

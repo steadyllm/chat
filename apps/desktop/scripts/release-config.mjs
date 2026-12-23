@@ -14,9 +14,12 @@
 //     replaces whatever is installed; the field only makes builds tell apart.
 //
 // bundle.windows.wix.upgradeCode in tauri.conf.json is the MSI product family.
-// It equals Tauri's default for "DEEIX Chat" (the one 0.4.4-beta.1 shipped
-// with) and must NEVER change: a different code installs side by side instead
-// of upgrading, and breaks every GPO/Intune/SCCM assignment keyed on it.
+// SteadyLLM Chat is a different product from upstream SteadyLLM Chat, so it has its
+// own code (d68b9d52-bebe-483e-ab25-2d4df5d65c40, generated for this fork);
+// upstream's 416f18c0-1adb-51dc-ba68-b574720eb9bc must not be reused. Once a
+// SteadyLLM MSI ships, this code must NEVER change: a different code installs
+// side by side instead of upgrading, and breaks every GPO/Intune/SCCM
+// assignment keyed on it.
 //
 // Usage: release-config.mjs --channel stable|beta [--repository owner/name]
 //                           [--version x.y.z] [--thumbprint <sha1 hex>]

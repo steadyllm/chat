@@ -1,8 +1,8 @@
 // Enterprise policy. Administrators set it through Group Policy / Intune (ADMX
 // templates in deploy/windows/policies) or plain registry values:
 //
-//   HKLM\SOFTWARE\Policies\DEEIX\Chat   (machine; wins value by value)
-//   HKCU\SOFTWARE\Policies\DEEIX\Chat   (user)
+//   HKLM\SOFTWARE\Policies\SteadyLLM\Chat   (machine; wins value by value)
+//   HKCU\SOFTWARE\Policies\SteadyLLM\Chat   (user)
 //
 //   DefaultServerUrl   REG_SZ     prefilled server address
 //   LockServerUrl      REG_DWORD  1 = only DefaultServerUrl may be used
@@ -12,9 +12,18 @@
 //   ProxyServer        REG_SZ     host:port, http://host:port or socks5://host:port
 //   ProxyBypassList    REG_SZ     hosts, addresses and ranges that skip the proxy
 //
+// Below both hives sits the SteadyLLM baseline compiled into the app
+// (`builtin`), which applies on every platform:
+//
+//   DefaultServerUrl = https://chat.steadyllm.com
+//   LockServerUrl    = 1
+//   DisableLocalMode = 1
+//
+// Precedence is value by value: HKLM > HKCU > built-in. macOS and Linux have
+// no registry source, so they always run with the baseline.
+//
 // Policy is read once at startup (like most desktop apps; a change applies on
 // the next launch) and enforced here in Rust. The web UI only reflects it.
-// Other platforms have no policy source yet and always get the defaults.
 
 use serde::Serialize;
 
@@ -24,7 +33,7 @@ use crate::tabs::Server;
 
 /// Registry path below HKLM / HKCU.
 #[cfg_attr(not(windows), allow(dead_code))]
-pub const REGISTRY_KEY: &str = r"SOFTWARE\Policies\DEEIX\Chat";
+pub const REGISTRY_KEY: &str = r"SOFTWARE\Policies\SteadyLLM\Chat";
 
 pub const LOCAL_MODE_DISABLED: &str = "policy: local mode is disabled by your administrator";
 pub const SERVER_LOCKED: &str = "policy: server address is locked by your administrator";
@@ -155,9 +164,31 @@ impl Policy {
     }
 }
 
+/// The only server this build connects to.
+pub const STEADYLLM_SERVER_URL: &str = "https://chat.steadyllm.com";
+
+/// SteadyLLM baseline, below both registry hives: only chat.steadyllm.com, and
+/// no bundled local server (this build ships without the sidecar).
+pub fn builtin() -> RawPolicy {
+    RawPolicy {
+        default_server_url: Some(STEADYLLM_SERVER_URL.to_string()),
+        lock_server_url: Some(true),
+        disable_local_mode: Some(true),
+        ..RawPolicy::default()
+    }
+}
+
+/// Registry hives over the built-in baseline (HKLM > HKCU > built-in).
+fn effective_raw(machine: RawPolicy, user: RawPolicy) -> RawPolicy {
+    machine.over(user).over(builtin())
+}
+
 /// Read the effective policy for this machine and user.
 pub fn load() -> Policy {
-    let policy = Policy::from_raw(read_hive(Hive::Machine).over(read_hive(Hive::User)));
+    let policy = Policy::from_raw(effective_raw(
+        read_hive(Hive::Machine),
+        read_hive(Hive::User),
+    ));
     if policy.is_active() {
         eprintln!("[policy] in effect: {policy:?}");
     }
@@ -377,6 +408,68 @@ mod tests {
         assert_eq!(policy.check_local(), Err(LOCAL_MODE_DISABLED));
         assert!(policy.allows(&Server::remote("https://a.example".into())));
         assert!(!policy.allows(&Server::local()));
+    }
+
+    #[test]
+    fn builtin_baseline_locks_to_steadyllm_without_local_mode() {
+        let policy = Policy::from_raw(effective_raw(RawPolicy::default(), RawPolicy::default()));
+        assert_eq!(
+            policy.default_server_url.as_deref(),
+            Some(STEADYLLM_SERVER_URL)
+        );
+        assert!(policy.server_url_locked);
+        assert!(!policy.local_mode_allowed);
+        assert!(!policy.auto_update_disabled_by_policy);
+        assert_eq!(policy.proxy, None);
+        assert!(policy.is_active());
+        assert_eq!(policy.check_remote(STEADYLLM_SERVER_URL), Ok(()));
+        let other = normalize_origin("https://evil.example").unwrap();
+        assert_eq!(policy.check_remote(&other), Err(SERVER_LOCKED));
+        assert_eq!(policy.check_local(), Err(SERVER_LOCKED));
+        assert!(!policy.allows(&Server::local()));
+        assert!(policy.allows(&Server::remote(STEADYLLM_SERVER_URL.into())));
+        assert!(!policy.allows(&Server::remote(other)));
+    }
+
+    #[test]
+    fn builtin_url_is_already_normalised() {
+        assert_eq!(
+            normalize_origin(STEADYLLM_SERVER_URL).as_deref(),
+            Some(STEADYLLM_SERVER_URL)
+        );
+    }
+
+    #[test]
+    fn registry_values_override_the_baseline_value_by_value() {
+        // HKCU only changes the address: it stays locked, now to that address.
+        let user = raw(Some("https://chat.corp.example"), None, None, None);
+        let policy = Policy::from_raw(effective_raw(RawPolicy::default(), user));
+        assert_eq!(
+            policy.default_server_url.as_deref(),
+            Some("https://chat.corp.example")
+        );
+        assert!(policy.server_url_locked);
+
+        // HKLM unlocks (LockServerUrl=0) and re-enables local mode; HKCU's
+        // DisableAutoUpdate still applies, and the baseline address remains.
+        let machine = raw(None, Some(false), Some(false), None);
+        let user = raw(None, Some(true), None, Some(true));
+        let policy = Policy::from_raw(effective_raw(machine, user));
+        assert_eq!(
+            policy.default_server_url.as_deref(),
+            Some(STEADYLLM_SERVER_URL)
+        );
+        assert!(!policy.server_url_locked);
+        assert!(policy.local_mode_allowed);
+        assert!(policy.auto_update_disabled_by_policy);
+
+        // Proxy policy is not part of the baseline and still comes from the registry.
+        let policy = Policy::from_raw(effective_raw(
+            proxy_raw("direct", "", ""),
+            RawPolicy::default(),
+        ));
+        assert_eq!(policy.proxy, Some(PolicyProxy::Direct));
+        assert!(policy.server_url_locked);
     }
 
     #[test]
