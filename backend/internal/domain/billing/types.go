@@ -141,6 +141,8 @@ const (
 	BalanceTransactionTypeAdminSet = "admin_set"
 	// BalanceTransactionTypeRedemption 表示兑换码入账。
 	BalanceTransactionTypeRedemption = "redemption"
+	// BalanceTransactionTypeExternalRefund 表示外部订单（如应用商店退款）收回的充值。
+	BalanceTransactionTypeExternalRefund = "external_refund"
 
 	// UsageReservationStatusActive 表示用量预算仍被当前请求占用。
 	UsageReservationStatusActive = "active"

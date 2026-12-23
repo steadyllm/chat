@@ -23,6 +23,10 @@ type ExternalBillingOrder struct {
 	BalanceTransactionID   uint `gorm:"not null;default:0"`
 	BalanceAfterNanousd    *int64
 	FulfilledAt            time.Time `gorm:"not null"`
+	SourceKey              string    `gorm:"size:128;not null;default:'';index:idx_external_billing_orders_source"`
+	RevokedAt              *time.Time
+	RevokedDurationSeconds int64 `gorm:"not null;default:0"`
+	RevokedCreditNanousd   int64 `gorm:"not null;default:0"`
 }
 
 func (ExternalBillingOrder) TableName() string { return "billing_external_orders" }

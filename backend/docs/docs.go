@@ -10437,6 +10437,175 @@ const docTemplate = `{
                 ]
             }
         },
+        "/billing/iap/apple/notifications": {
+            "post": {
+                "description": "App Store Server Notifications V2 回调。续费和购买通知按交易号幂等发放；退款等通知只记录",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "billing"
+                ],
+                "summary": "App Store 服务器通知",
+                "parameters": [
+                    {
+                        "description": "签名通知",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/AppleNotificationRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/PaymentWebhookOKResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/billing/iap/apple/transactions": {
+            "post": {
+                "description": "商店版 iOS App 在购买、恢复购买或启动时提交 StoreKit 2 签名交易，服务器验证后按交易号幂等发放订阅或充值",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "billing"
+                ],
+                "summary": "提交 App Store 交易",
+                "parameters": [
+                    {
+                        "description": "签名交易",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/AppleTransactionsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/IAPResultsResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/billing/iap/catalog": {
+            "get": {
+                "description": "返回商店版手机 App 可购买的商品、对应的套餐，以及当前用户的购买账号标识（StoreKit appAccountToken / Google Play obfuscatedAccountId）",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "billing"
+                ],
+                "summary": "应用内购买商品目录",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/IAPCatalogResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/billing/iap/google/notifications": {
+            "post": {
+                "description": "Pub/Sub 推送订阅回调，地址需带 ?token=\u003cIAP_GOOGLE_NOTIFICATION_TOKEN\u003e。通知只用于定位购买，状态总是向 Google Play 重新查询",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "billing"
+                ],
+                "summary": "Google Play 实时开发者通知",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "推送令牌",
+                        "name": "token",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/PaymentWebhookOKResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/billing/iap/google/purchases": {
+            "post": {
+                "description": "商店版安卓 App 在购买、恢复购买或启动时提交购买凭证，服务器向 Google Play 核实后按订单号幂等发放订阅或充值，并确认或消耗该购买",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "billing"
+                ],
+                "summary": "提交 Google Play 购买",
+                "parameters": [
+                    {
+                        "description": "购买凭证",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/GooglePurchasesRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/IAPResultsResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
         "/billing/overview": {
             "get": {
                 "description": "查询当前计费方式、周期额度或按量余额",
@@ -19158,6 +19327,32 @@ const docTemplate = `{
                 }
             }
         },
+        "AppleNotificationRequest": {
+            "type": "object",
+            "required": [
+                "signedPayload"
+            ],
+            "properties": {
+                "signedPayload": {
+                    "type": "string"
+                }
+            }
+        },
+        "AppleTransactionsRequest": {
+            "type": "object",
+            "required": [
+                "signedTransactions"
+            ],
+            "properties": {
+                "signedTransactions": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "AuditLogListResponseDoc": {
             "type": "object",
             "required": [
@@ -24250,6 +24445,36 @@ const docTemplate = `{
                 }
             }
         },
+        "GooglePurchase": {
+            "type": "object",
+            "required": [
+                "productId",
+                "purchaseToken"
+            ],
+            "properties": {
+                "productId": {
+                    "type": "string"
+                },
+                "purchaseToken": {
+                    "type": "string"
+                }
+            }
+        },
+        "GooglePurchasesRequest": {
+            "type": "object",
+            "required": [
+                "purchases"
+            ],
+            "properties": {
+                "purchases": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                        "$ref": "#/definitions/GooglePurchase"
+                    }
+                }
+            }
+        },
         "GroupModelsResponse": {
             "type": "object",
             "required": [
@@ -24312,6 +24537,101 @@ const docTemplate = `{
                 },
                 "errorMsg": {
                     "type": "string"
+                }
+            }
+        },
+        "IAPCatalogProductResponse": {
+            "type": "object",
+            "required": [
+                "kind",
+                "productId"
+            ],
+            "properties": {
+                "billingInterval": {
+                    "type": "string"
+                },
+                "creditNanousd": {
+                    "type": "integer"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "planId": {
+                    "type": "integer"
+                },
+                "planName": {
+                    "type": "string"
+                },
+                "priceId": {
+                    "type": "integer"
+                },
+                "productId": {
+                    "type": "string"
+                }
+            }
+        },
+        "IAPCatalogResponse": {
+            "type": "object",
+            "required": [
+                "accountToken",
+                "products",
+                "stores"
+            ],
+            "properties": {
+                "accountToken": {
+                    "type": "string"
+                },
+                "products": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/IAPCatalogProductResponse"
+                    }
+                },
+                "stores": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "IAPResultResponse": {
+            "type": "object",
+            "required": [
+                "productId",
+                "status",
+                "store"
+            ],
+            "properties": {
+                "errorCode": {
+                    "type": "string"
+                },
+                "externalOrderNo": {
+                    "type": "string"
+                },
+                "productId": {
+                    "type": "string"
+                },
+                "status": {
+                    "description": "Status is fulfilled, skipped (valid, nothing to grant) or failed.",
+                    "type": "string"
+                },
+                "store": {
+                    "type": "string"
+                }
+            }
+        },
+        "IAPResultsResponse": {
+            "type": "object",
+            "required": [
+                "results"
+            ],
+            "properties": {
+                "results": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/IAPResultResponse"
+                    }
                 }
             }
         },
@@ -28513,6 +28833,17 @@ const docTemplate = `{
                 },
                 "type": {
                     "type": "string"
+                }
+            }
+        },
+        "PaymentWebhookOKResponse": {
+            "type": "object",
+            "required": [
+                "ok"
+            ],
+            "properties": {
+                "ok": {
+                    "type": "boolean"
                 }
             }
         },

@@ -10,6 +10,8 @@ import type {
   BillingUsageMonthlyDTO,
   CheckoutData,
   CreateCheckoutRequest,
+  IAPCatalogData,
+  IAPResultsData,
   RedeemBillingCodeData,
   RedeemBillingCodeRequest,
   SubscribeData,
@@ -99,6 +101,32 @@ export async function subscribeBillingPlan(accessToken: string, priceID: number)
   return authedRequest<SubscribeData>(
     "/api/v1/billing/subscriptions",
     { method: "POST", accessToken, body: { priceID: priceID, cycles: 1 } },
+    true,
+  );
+}
+
+/** In-app purchase catalog for the store builds, with this user's account token. */
+export async function getIAPCatalog(accessToken: string): Promise<IAPCatalogData> {
+  return authedRequest<IAPCatalogData>("/api/v1/billing/iap/catalog", { accessToken }, true);
+}
+
+/** Hands StoreKit 2 signed transactions to the server, which verifies and grants them. */
+export async function submitAppleTransactions(accessToken: string, signedTransactions: string[]): Promise<IAPResultsData> {
+  return authedRequest<IAPResultsData>(
+    "/api/v1/billing/iap/apple/transactions",
+    { method: "POST", accessToken, body: { signedTransactions } },
+    true,
+  );
+}
+
+/** Hands Google Play purchase tokens to the server, which verifies, grants and acknowledges them. */
+export async function submitGooglePurchases(
+  accessToken: string,
+  purchases: { productId: string; purchaseToken: string }[],
+): Promise<IAPResultsData> {
+  return authedRequest<IAPResultsData>(
+    "/api/v1/billing/iap/google/purchases",
+    { method: "POST", accessToken, body: { purchases } },
     true,
   );
 }

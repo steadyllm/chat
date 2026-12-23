@@ -10,6 +10,10 @@ import type {
   CheckoutDataResponse,
   CheckoutResponse,
   CreateCheckoutRequest as ContractCreateCheckoutRequest,
+  IAPCatalogProductResponse,
+  IAPCatalogResponse,
+  IAPResultResponse,
+  IAPResultsResponse,
   NativeToolPricingResponse,
   RedeemCodeRequest,
   RedemptionApplyDataResponse,
@@ -108,3 +112,9 @@ export type BillingUsageDailyModelDTO = UsageDailyModelResponse;
 export type SubscribeData = Omit<SubscriptionDataResponse, "subscription"> & {
   subscription: Pick<BillingSubscriptionDTO, "id" | "planID" | "priceID" | "status">;
 };
+
+/** A store product the server sells in the App Store / Google Play builds. */
+export type IAPCatalogProductDTO = IAPCatalogProductResponse;
+export type IAPCatalogData = IAPCatalogResponse;
+export type IAPResultDTO = IAPResultResponse;
+export type IAPResultsData = IAPResultsResponse;

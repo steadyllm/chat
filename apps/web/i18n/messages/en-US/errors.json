@@ -573,5 +573,11 @@
     "upstreamUnavailable": "Couldn’t reach the provider. Check the address and protocol.",
     "modelUnavailable": "This model is unavailable. Check your custom providers or choose another model.",
     "duplicate": "This API key has already been added."
+  },
+  "iap": {
+    "unavailable": "In-app purchase isn't available on this server.",
+    "invalidPurchase": "The purchase couldn't be verified with the store.",
+    "unknownProduct": "This product isn't sold by the server.",
+    "accountMismatch": "This purchase belongs to another account."
   }
 }

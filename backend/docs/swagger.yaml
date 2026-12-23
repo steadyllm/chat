@@ -602,6 +602,23 @@ definitions:
     required:
     - updatedAt
     type: object
+  AppleNotificationRequest:
+    properties:
+      signedPayload:
+        type: string
+    required:
+    - signedPayload
+    type: object
+  AppleTransactionsRequest:
+    properties:
+      signedTransactions:
+        items:
+          type: string
+        minItems: 1
+        type: array
+    required:
+    - signedTransactions
+    type: object
   AuditLogListResponseDoc:
     properties:
       data:
@@ -4200,6 +4217,26 @@ definitions:
     required:
     - fileIDs
     type: object
+  GooglePurchase:
+    properties:
+      productId:
+        type: string
+      purchaseToken:
+        type: string
+    required:
+    - productId
+    - purchaseToken
+    type: object
+  GooglePurchasesRequest:
+    properties:
+      purchases:
+        items:
+          $ref: '#/definitions/GooglePurchase'
+        minItems: 1
+        type: array
+    required:
+    - purchases
+    type: object
   GroupModelsResponse:
     properties:
       modelIDs:
@@ -4242,6 +4279,70 @@ definitions:
     required:
     - data
     - errorMsg
+    type: object
+  IAPCatalogProductResponse:
+    properties:
+      billingInterval:
+        type: string
+      creditNanousd:
+        type: integer
+      kind:
+        type: string
+      planId:
+        type: integer
+      planName:
+        type: string
+      priceId:
+        type: integer
+      productId:
+        type: string
+    required:
+    - kind
+    - productId
+    type: object
+  IAPCatalogResponse:
+    properties:
+      accountToken:
+        type: string
+      products:
+        items:
+          $ref: '#/definitions/IAPCatalogProductResponse'
+        type: array
+      stores:
+        items:
+          type: string
+        type: array
+    required:
+    - accountToken
+    - products
+    - stores
+    type: object
+  IAPResultResponse:
+    properties:
+      errorCode:
+        type: string
+      externalOrderNo:
+        type: string
+      productId:
+        type: string
+      status:
+        description: Status is fulfilled, skipped (valid, nothing to grant) or failed.
+        type: string
+      store:
+        type: string
+    required:
+    - productId
+    - status
+    - store
+    type: object
+  IAPResultsResponse:
+    properties:
+      results:
+        items:
+          $ref: '#/definitions/IAPResultResponse'
+        type: array
+    required:
+    - results
     type: object
   IdentityProviderDeleteResponse:
     properties:
@@ -7213,6 +7314,13 @@ definitions:
     required:
     - name
     - type
+    type: object
+  PaymentWebhookOKResponse:
+    properties:
+      ok:
+        type: boolean
+    required:
+    - ok
     type: object
   PermissionGroupDataResponse:
     properties:
@@ -18843,6 +18951,114 @@ paths:
       security:
       - BearerAuth: []
       summary: 获取按量计费账户
+      tags:
+      - billing
+  /billing/iap/apple/notifications:
+    post:
+      consumes:
+      - application/json
+      description: App Store Server Notifications V2 回调。续费和购买通知按交易号幂等发放；退款等通知只记录
+      parameters:
+      - description: 签名通知
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/AppleNotificationRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/PaymentWebhookOKResponse'
+      summary: App Store 服务器通知
+      tags:
+      - billing
+  /billing/iap/apple/transactions:
+    post:
+      consumes:
+      - application/json
+      description: 商店版 iOS App 在购买、恢复购买或启动时提交 StoreKit 2 签名交易，服务器验证后按交易号幂等发放订阅或充值
+      parameters:
+      - description: 签名交易
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/AppleTransactionsRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/IAPResultsResponse'
+      security:
+      - BearerAuth: []
+      summary: 提交 App Store 交易
+      tags:
+      - billing
+  /billing/iap/catalog:
+    get:
+      description: 返回商店版手机 App 可购买的商品、对应的套餐，以及当前用户的购买账号标识（StoreKit appAccountToken
+        / Google Play obfuscatedAccountId）
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/IAPCatalogResponse'
+      security:
+      - BearerAuth: []
+      summary: 应用内购买商品目录
+      tags:
+      - billing
+  /billing/iap/google/notifications:
+    post:
+      consumes:
+      - application/json
+      description: Pub/Sub 推送订阅回调，地址需带 ?token=<IAP_GOOGLE_NOTIFICATION_TOKEN>。通知只用于定位购买，状态总是向
+        Google Play 重新查询
+      parameters:
+      - description: 推送令牌
+        in: query
+        name: token
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/PaymentWebhookOKResponse'
+      summary: Google Play 实时开发者通知
+      tags:
+      - billing
+  /billing/iap/google/purchases:
+    post:
+      consumes:
+      - application/json
+      description: 商店版安卓 App 在购买、恢复购买或启动时提交购买凭证，服务器向 Google Play 核实后按订单号幂等发放订阅或充值，并确认或消耗该购买
+      parameters:
+      - description: 购买凭证
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/GooglePurchasesRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/IAPResultsResponse'
+      security:
+      - BearerAuth: []
+      summary: 提交 Google Play 购买
       tags:
       - billing
   /billing/overview:

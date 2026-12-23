@@ -23,7 +23,7 @@ import (
 // 安全边界：响应体投递把长期凭据暴露给 JS，因此只对非网页 Origin 开放。
 // 浏览器页面即使被 XSS，也无法通过伪造该头拿到 refresh token：isNativeClient 会拒绝
 // http(s) Origin（Tauri webview 的 Origin 是 tauri://localhost 或 http://tauri.localhost，
-// 原生移动端不发 Origin）。
+// Capacitor webview 是 capacitor://localhost 或 https://capacitor.localhost，原生 HTTP 客户端不发 Origin）。
 
 // ClientPlatformHeader 标识原生客户端平台的请求头。
 const ClientPlatformHeader = "X-Client-Platform"
@@ -34,8 +34,13 @@ var nativeClientPlatforms = map[string]struct{}{
 	"mobile":  {},
 }
 
-// tauriWebviewHost 是 Windows 上 Tauri webview 的 Origin 主机名（其他平台为 tauri:// scheme）。
-const tauriWebviewHost = "tauri.localhost"
+// nativeWebviewHosts 是使用 http(s) Origin 的官方 webview 主机名：Windows 上的 Tauri
+// （其他平台为 tauri:// scheme）和 Android 上的 Capacitor（iOS 为 capacitor:// scheme）。
+// .localhost 只解析到本机回环，公网网页无法使用这些主机名。
+var nativeWebviewHosts = map[string]struct{}{
+	"tauri.localhost":     {},
+	"capacitor.localhost": {},
+}
 
 // isNativeClient 判断请求是否来自声明了原生平台、且 Origin 不是普通网页的客户端。
 func isNativeClient(c *gin.Context) bool {
@@ -46,8 +51,8 @@ func isNativeClient(c *gin.Context) bool {
 	return !isWebOrigin(c.GetHeader("Origin"))
 }
 
-// isWebOrigin 判断 Origin 是否是浏览器页面（http/https 且不是 Tauri webview 主机）。
-// 空 Origin（原生 HTTP 客户端）和自定义 scheme（tauri://）都不算网页。
+// isWebOrigin 判断 Origin 是否是浏览器页面（http/https 且不是官方 webview 主机）。
+// 空 Origin（原生 HTTP 客户端）和自定义 scheme（tauri://、capacitor://）都不算网页。
 func isWebOrigin(origin string) bool {
 	origin = strings.ToLower(strings.TrimSpace(origin))
 	if origin == "" {
@@ -64,7 +69,8 @@ func isWebOrigin(origin string) bool {
 	}
 	host, _, _ = strings.Cut(host, "/")
 	host, _, _ = strings.Cut(host, ":")
-	return host != tauriWebviewHost
+	_, native := nativeWebviewHosts[host]
+	return !native
 }
 
 // RefreshTokenRequest 原生客户端刷新请求体；浏览器客户端不携带请求体。

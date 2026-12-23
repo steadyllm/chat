@@ -7,7 +7,7 @@ import * as React from "react";
 import { DropdownMenuItem, DropdownMenuItemIcon } from "@/components/ui/dropdown-menu";
 import { resolveDesktopDownloadURL } from "@/features/shell/model/desktop-download";
 import { useFeaturePolicy } from "@/shared/hooks/use-feature-policy";
-import { isDesktopApp } from "@/shared/platform";
+import { isNativeApp } from "@/shared/platform";
 
 function subscribeNothing(): () => void {
   return () => {};
@@ -16,7 +16,7 @@ function subscribeNothing(): () => void {
 // Server and first client render agree on "not a browser build"; the real value is
 // read after hydration, so the static export never mismatches.
 function getIsBrowserBuild(): boolean {
-  return !isDesktopApp();
+  return !isNativeApp();
 }
 
 function getServerIsBrowserBuild(): boolean {

@@ -25,6 +25,27 @@ const targets = {
     syncTauriConfig("apps", "desktop", "src-tauri", "tauri.conf.json");
     syncCargoVersion("apps", "desktop", "src-tauri", "Cargo.toml");
   },
+  mobile: () => {
+    syncPackageVersion("apps", "mobile");
+
+    // Store version strings are plain numbers: drop any pre-release or build suffix.
+    const storeVersion = version.replace(/[-+].*$/u, "");
+    const gradleFile = join(repoRoot, "apps", "mobile", "android", "app", "build.gradle");
+    writeIfChanged(
+      gradleFile,
+      replaceOrThrow(readFileSync(gradleFile, "utf8"), /versionName "[^"]*"/u, `versionName "${storeVersion}"`, "Android versionName"),
+    );
+    const xcodeProject = join(repoRoot, "apps", "mobile", "ios", "App", "App.xcodeproj", "project.pbxproj");
+    writeIfChanged(
+      xcodeProject,
+      replaceOrThrow(
+        readFileSync(xcodeProject, "utf8"),
+        /MARKETING_VERSION = [^;]+;/gu,
+        `MARKETING_VERSION = ${storeVersion};`,
+        "iOS MARKETING_VERSION",
+      ),
+    );
+  },
   backend: () => {
     const mainFile = join(repoRoot, "backend", "cmd", "server", "main.go");
 

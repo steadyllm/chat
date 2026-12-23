@@ -150,6 +150,19 @@ func (s *IntegrationService) Order(ctx context.Context, orderNo string) (*domain
 	return order, translateIntegrationError(err)
 }
 
+// RevokeOrder takes back what an external order granted and is still unused.
+func (s *IntegrationService) RevokeOrder(ctx context.Context, orderNo string) (*domain.ExternalOrderRevocation, error) {
+	revocation, err := s.repo.RevokeExternalOrder(ctx, orderNo)
+	return revocation, translateIntegrationError(err)
+}
+
+// SupersedeOrders revokes the other subscription orders of one store purchase
+// after a plan change (see ExternalBillingRepository.SupersedeExternalOrders).
+func (s *IntegrationService) SupersedeOrders(ctx context.Context, sourceKey string, keepPriceID uint, exceptOrderNo string) ([]domain.ExternalOrderRevocation, error) {
+	revocations, err := s.repo.SupersedeExternalOrders(ctx, sourceKey, keepPriceID, exceptOrderNo)
+	return revocations, translateIntegrationError(err)
+}
+
 func (s *IntegrationService) UpdateSubscriptionExpiry(ctx context.Context, input domain.ExternalSubscriptionExpiryChange) error {
 	return translateIntegrationError(s.repo.UpdateExternalSubscriptionExpiry(ctx, input))
 }

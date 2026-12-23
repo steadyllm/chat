@@ -46,6 +46,7 @@ import { FeatureGate } from "@/shared/capabilities";
 import { DEFAULT_BRANDING } from "@/shared/config/branding";
 import { useBranding } from "@/shared/config/branding-provider";
 import { openExternalInDesktop } from "@/shared/platform/desktop-open";
+import { useAppStore } from "@/shared/platform/use-app-store";
 
 export function NavUser({
   user,
@@ -60,7 +61,9 @@ export function NavUser({
   const t = useTranslations("common.navigation");
   const router = useRouter();
   const branding = useBranding();
-  const userCenterURL = resolveUserMenuLink(branding.userCenterURL, DEFAULT_BRANDING.userCenterURL);
+  // Store builds may not point at purchases outside the app, and the user center sells plans.
+  const appStore = useAppStore();
+  const userCenterURL = appStore ? null : resolveUserMenuLink(branding.userCenterURL, DEFAULT_BRANDING.userCenterURL);
   const contactURL = resolveUserMenuLink(branding.contactURL, DEFAULT_BRANDING.contactURL);
   const { locale, loggingOut, savingLocale, onLogout, onLocaleSelect } = useShellUserMenuActions();
   const openUserCenter = useShellPortalLink();

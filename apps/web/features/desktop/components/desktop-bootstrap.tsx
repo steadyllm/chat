@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
 import { ServerSetup } from "@/features/desktop/components/sections/desktop-server-setup";
-import { isDesktopApp } from "@/shared/platform";
+import { isDesktopApp, isMobileApp } from "@/shared/platform";
 import { leaveServer } from "@/shared/platform/desktop-shell";
 import { ensureLocalSession, initializeDesktopSession } from "@/shared/platform/desktop-session";
 
@@ -26,6 +26,12 @@ export function DesktopBootstrap({ children }: { children: React.ReactNode }) {
   tRef.current = t;
 
   React.useEffect(() => {
+    if (isMobileApp()) {
+      // The mobile app is pinned to one server at build time: no setup screen.
+      void initializeDesktopSession();
+      setState("ready");
+      return;
+    }
     if (!isDesktopApp()) {
       setState("ready");
       return;

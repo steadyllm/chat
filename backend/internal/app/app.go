@@ -313,6 +313,13 @@ func NewAppWithOptions(opts Options) (*App, error) {
 			return nil, err
 		}
 	}
+	var billingIAP *billinghttp.IAPHandler
+	if !cfg.LocalMode {
+		billingIAP, err = newIAPHandler(cfg, billing.NewIntegrationService(billingService, billingRepo), billingService, log)
+		if err != nil {
+			return nil, err
+		}
+	}
 	// 对象存储工厂由组合根显式注入，避免服务实例依赖进程级可变状态。
 	objectStoreProvider := appstorage.NewRuntimeProvider(runtimeCfg, objectstorage.New)
 	// 抽取引擎工厂由组合根显式注入；具体客户端构造为 nil 时必须返回 nil 接口，避免 typed-nil 绕过判空。
@@ -563,6 +570,7 @@ func NewAppWithOptions(opts Options) (*App, error) {
 		Memory:             memoryModule,
 		Billing:            billingModule,
 		BillingIntegration: billingIntegration,
+		BillingIAP:         billingIAP,
 		Admin:              adminModule,
 		ContentModeration:  contentModerationModule,
 		Announcement:       announcementModule,

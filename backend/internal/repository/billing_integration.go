@@ -27,4 +27,10 @@ type ExternalBillingRepository interface {
 	FulfillExternalOrder(ctx context.Context, input domain.ExternalOrderInput) (*domain.ExternalOrderReceipt, error)
 	GetExternalOrder(ctx context.Context, orderNo string) (*domain.ExternalOrderReceipt, error)
 	UpdateExternalSubscriptionExpiry(ctx context.Context, input domain.ExternalSubscriptionExpiryChange) error
+	// RevokeExternalOrder takes back what an order granted and is still unused:
+	// the plan time it has left, or its top-up credit. Revoking twice changes nothing.
+	RevokeExternalOrder(ctx context.Context, orderNo string) (*domain.ExternalOrderRevocation, error)
+	// SupersedeExternalOrders revokes the subscription orders of sourceKey that
+	// are not for keepPriceID (0 revokes them all), except exceptOrderNo.
+	SupersedeExternalOrders(ctx context.Context, sourceKey string, keepPriceID uint, exceptOrderNo string) ([]domain.ExternalOrderRevocation, error)
 }

@@ -13,7 +13,7 @@ import { normalizeAuthNextPath } from "@/shared/auth/local-path";
 import { beginProviderAuthorization } from "@/shared/auth/provider-bridge";
 import { resolveAccessToken } from "@/shared/auth/resolve-access-token";
 import { readAccessToken } from "@/shared/auth/session";
-import { isDesktopApp } from "@/shared/platform";
+import { isNativeApp } from "@/shared/platform";
 import { openExternal } from "@/shared/platform/desktop-open";
 import { completeNativeSignIn, ensureLocalSession } from "@/shared/platform/desktop-session";
 import { useLocalizedErrorMessage } from "@/i18n/use-localized-error";
@@ -84,9 +84,9 @@ export function useAuthLoginPage({ nextPath }: UseAuthLoginPageInput) {
   const passwordResetEnabled = passwordLoginEnabled && options.passwordResetEnabled;
   const registerTurnstileSiteKey = options.turnstileSiteKey?.trim() ?? "";
   const registerTurnstileRequired = options.turnstileRegistrationEnabled && Boolean(registerTurnstileSiteKey);
-  // Turnstile's script and iframe are blocked by the desktop CSP, so a server
+  // Turnstile does not run inside the native shells (desktop CSP, mobile app origin), so a server
   // that requires it gets registration handed off to the system browser.
-  const registerNeedsBrowser = emailRegistrationEnabled && isDesktopApp() && registerTurnstileRequired;
+  const registerNeedsBrowser = emailRegistrationEnabled && isNativeApp() && registerTurnstileRequired;
   const canShowRegister = emailRegistrationEnabled && !registerNeedsBrowser;
 
   React.useEffect(() => {

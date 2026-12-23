@@ -10,7 +10,7 @@ DEEIX-Chat/
 ├── apps/                     客户端应用，每个平台一个目录
 │   ├── web/                  Next.js 静态导出（现有）
 │   ├── desktop/              ✅ Tauri 2 壳，加载 apps/web 的构建产物（Rust + keychain + 托盘 + 更新）
-│   └── mobile/               Expo / React Native（规划中）
+│   └── mobile/               Capacitor 9 壳，加载 apps/web 的构建产物（iOS / Android，服务器构建期固定）
 ├── packages/
 │   ├── api-contract/         后端 Swagger → TypeScript 类型，所有客户端的唯一 API 来源
 │   └── core/                 平台无关的客户端逻辑：鉴权状态机、服务器地址解析、能力声明解析
@@ -39,7 +39,7 @@ apps/*  →  packages/core  →  packages/api-contract  →  backend/docs/swagge
 |---|---|---|---|
 | Web (`apps/web`) | 完整产品 | 全部功能，包括 Admin | — |
 | 桌面 (`apps/desktop`) | Web 的安装版，可**本地独立运行**或连接服务器，**多标签页**同时连多个服务器 | Web 全部功能 + 托盘、自动更新、系统 keychain、OAuth 回环、内置本地服务器（sidecar）、每服务器一个 webview 的标签页 | **不写任何业务 UI 或业务逻辑**。Tauri 工程只包含 Rust 壳、窗口、托盘、更新器、sidecar 进程管理与会话命令 |
-| 移动 (`apps/mobile`) | 消费端 | 聊天、会话、文件上传、相机/语音、推送通知、账户设置 | 不做 Admin、账单后台、知识库管理、MCP/Skill 配置 |
+| 移动 (`apps/mobile`) | Web 的手机安装版，固定连接一个服务器 | 复用 Web 全部页面 + Keychain/Keystore、OAuth 深链接、相机/语音权限。推送通知规划中 | **不写任何业务 UI 或业务逻辑**。Capacitor 工程只包含原生壳、路由适配和权限声明；手机上不需要的功能按服务器能力或平台层隐藏 |
 
 原则：如果发现要在桌面工程里写聊天逻辑，说明 Web 端缺了一个抽象；如果发现移动端和 Web 端各写了一份"什么时候该登出"，说明 `packages/core` 缺了一个模块。
 
@@ -129,9 +129,9 @@ apps/*  →  packages/core  →  packages/api-contract  →  backend/docs/swagge
 3. **Refresh token 的存放按端区分，读取路径互不回退。**
    - Web：HttpOnly cookie（现状），服务端管理生命周期。
    - 桌面：操作系统 keychain（Service `com.deeix.chat.desktop`，Account `refresh-token:<origin>`）。**JS 没有读取入口**：登录时经 `store_session` 一次性交给 Rust，续期由 Rust 侧 `refresh_session` 对固定 origin 发起并只返回 access token。这使桌面端与浏览器 HttpOnly cookie 等价——页面被 XSS 也拿不到长期凭据。服务器地址同样由 Rust 持久化，切换服务器即丢弃旧会话，token 不会被重放到另一家运营方。
-   - 移动：`SecureStore` / Keystore。
+   - 移动：iOS Keychain / Android Keystore（`capacitor-secure-storage-plugin`，键 `steadyllm-chat:refresh-token`）。Capacitor 没有原生续期命令，因此由平台层 `apps/web/shared/platform/mobile-shell.ts` 读出 token、对构建期固定的服务器发起续期并写回轮换后的 token；这是 JS 唯一的读取入口，架构检查禁止平台层以外直接调用 Capacitor 插件。
    - `X-Client-Platform` 声明为原生客户端时，后端**只**从请求体读 refresh token，且**只**经响应体下发；浏览器路径**只**认 cookie。刻意不做交叉回退，避免两种投递方式混用导致凭据状态不一致。
-   - 轮换写回由持有 token 的一方完成（浏览器：服务端 Set-Cookie；桌面：Rust `refresh_session` 内部）。`packages/core` 的 `AuthHost.refreshSession` 只拿到 `{accessToken, sessionID}`。
+   - 轮换写回由持有 token 的一方完成（浏览器：服务端 Set-Cookie；桌面：Rust `refresh_session` 内部；移动：`mobile-shell.ts` 的 `refreshMobileSession`）。`packages/core` 的 `AuthHost.refreshSession` 只拿到 `{accessToken, sessionID}`。
 4. **续期与登出的顺序只有一份。** 401 判定、并发续期去重、续期失败后的清理顺序都在 `packages/core` 的状态机里实现，各端只注入存储与网络。
 5. **深链接必须校验。** 自定义 scheme 回调携带的 state/nonce 必须与发起时匹配，防止回调劫持。
 6. **桌面端不暴露 Node/系统能力给页面。** `capabilities/main.json` 只授予 `core:default`、窗口聚焦、deep-link 与 updater；不开放 shell、fs、http 插件。CSP 的 `connect-src` 限定为 `self`、IPC 与本地开发端口，不允许页面被注入的脚本外连任意主机。
@@ -143,7 +143,7 @@ apps/*  →  packages/core  →  packages/api-contract  →  backend/docs/swagge
 
 - 根目录 `VERSION` 是唯一版本号来源。`scripts/sync-version.mjs` 的 `targets` 表列出所有需要同步的文件；新增客户端只需在表里加一项（如 `tauri.conf.json`、`app.json`）。
 - `node scripts/sync-version.mjs --check` 在 `predev` / `prebuild` 与 CI 中执行，版本不同步即失败。
-- 一次 tag 触发全部构建：Web → Docker 镜像（现有）；桌面 → 三平台矩阵 + 签名 + updater manifest；移动 → EAS Build。
+- 一次 tag 触发全部构建：Web → Docker 镜像（现有）；桌面 → 三平台矩阵 + 签名 + updater manifest；移动 → 在 Mac 上本地构建（`apps/mobile`，见 [steady-mobile.zh-CN.md](./steady-mobile.zh-CN.md)）。
 - Windows 桌面端同一套签名二进制产出三种形态：按用户安装的 NSIS setup（自动更新）、按机器安装的 MSI（企业部署，应用内不更新）、便携版 zip（数据随程序目录，只提示新版本）。形态由 Rust 在启动时判定（`portable` 标记 → bundle 类型），前端只读 `get_distribution`。企业策略（默认服务器、锁定服务器、禁用本地模式、禁用更新）读注册表并由 Rust 强制执行；详见 `apps/desktop/README.md` 与 `deploy/windows/README.md`。每个发布附带 `SHA256SUMS` 与 GitHub 构建来源证明。
 - Docker 镜像内静态产物路径固定为 `/app/frontend/out`，与 `FRONTEND_DIST_DIR` 及现有部署配置兼容；仓库内构建路径为 `apps/web/out`。
 
@@ -166,4 +166,4 @@ Tag:  上面 + Docker 镜像 + 桌面四目标构建（macOS arm64/x64、Linux�
 2. ✅ 鉴权状态机进 core：`createAuthClient(host)` 承载并发去重、revision 守卫、401→续期→重试→终态清理；Web 端只剩 `apps/web/shared/auth/auth-client.ts` 这一个 host 适配文件。API 地址改为 `resolveApiBaseUrl` 三级解析（运行时覆盖 → 构建期变量 → 页面 origin），`registerRuntimeApiBaseURLResolver()` 是桌面端的接入点。
 3. ✅ 桌面端落地：`apps/desktop`（Tauri 2）加载 `apps/web/out`；后端按 `X-Client-Platform` 经响应体投递 refresh token；`apps/web` 的平台层负责服务器地址持久化、keychain 适配与首次启动的服务器设置页；`AuthHost.onSessionRefreshed` 统一处理轮换写回；`deploy/` 与后端默认值已加入 Tauri webview Origin。
 4. ✅ CI：PR 阶段 `cargo check`，tag 触发桌面四目标构建 + 签名 + updater manifest（`.github/workflows/desktop-release.yml`）。
-5. 移动端立项时再做第二次抽取与 `apps/mobile`；`X-Client-Platform: mobile` 与 `packages/core` 已为它预留。
+5. ✅ 移动端第一版：`apps/mobile`（Capacitor 9）加载 `apps/web` 的静态导出，服务器在构建期固定；`X-Client-Platform: mobile` 走响应体投递，后端内置放行 `capacitor://localhost` 与 `https://capacitor.localhost`；OAuth 复用 `com.deeix.chat.native` 客户端与 `com.deeix.chat:/oauth/callback` 回调。

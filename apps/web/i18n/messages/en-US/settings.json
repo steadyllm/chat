@@ -713,6 +713,45 @@
       "invalidRedemptionCode": "Enter a redemption code.",
       "redemptionSucceeded": "Redemption applied",
       "redemptionFailed": "Redemption failed"
+    },
+    "store": {
+      "title": "In-app purchase",
+      "subscribe": "Subscribe",
+      "manage": "Renew or upgrade",
+      "topUp": "Top up",
+      "restore": "Restore purchases",
+      "restoring": "Restoring",
+      "manageInStore": {
+        "apple": "Manage in the App Store",
+        "google": "Manage in Google Play"
+      },
+      "dialogTitle": "Choose a plan",
+      "dialogDescription": "Paid through {store}. Subscriptions renew automatically each period and can be canceled anytime in {store}.",
+      "topUpDialogTitle": "Top up balance",
+      "topUpDialogDescription": "Paid through {store}. The balance covers usage beyond your plan.",
+      "storeName": {
+        "apple": "App Store",
+        "google": "Google Play"
+      },
+      "loading": "Loading products",
+      "empty": "Nothing is available to buy right now",
+      "unavailable": "In-app purchase isn't set up on this server yet",
+      "buy": "Buy",
+      "purchasing": "Processing",
+      "credit": "{credit} balance",
+      "succeeded": "Purchase complete. Your plan is ready.",
+      "pending": "Payment is pending. It will apply automatically once it completes.",
+      "restored": "Restored {count} purchases",
+      "nothingToRestore": "No purchases to restore",
+      "failed": "The purchase didn't go through",
+      "accountMismatch": "This purchase belongs to another account",
+      "loadFailed": "Couldn't load products",
+      "renewsMonthly": "Renews monthly",
+      "renewsYearly": "Renews yearly",
+      "renewsEvery": "Renews automatically",
+      "renewalNotice": "Payment is charged to your {store} account when you confirm the purchase. The subscription renews at the same price unless auto-renew is turned off at least 24 hours before the end of the current period. Manage or cancel it in your {store} account settings.",
+      "terms": "Terms of Use",
+      "privacy": "Privacy Policy"
     }
   },
   "modelsPage": {

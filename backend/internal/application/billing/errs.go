@@ -85,3 +85,15 @@ var (
 	ErrIntegrationSubscriptionChanged = apperr.New("integration.subscription_changed", "subscription changed before its expiry was updated")
 	ErrIntegrationSubscriptionOverlap = apperr.New("integration.subscription_overlap", "requested expiry overlaps a scheduled subscription")
 )
+
+// In-app purchase errors (iap.go).
+var (
+	// ErrIAPUnavailable means in-app purchases are not configured for this store.
+	ErrIAPUnavailable = apperr.New("iap.unavailable", "in-app purchases are not available")
+	// ErrIAPInvalidPurchase means the purchase could not be verified with the store.
+	ErrIAPInvalidPurchase = apperr.New("iap.invalid_purchase", "the purchase could not be verified")
+	// ErrIAPUnknownProduct means the store product is not sold by this server.
+	ErrIAPUnknownProduct = apperr.New("iap.unknown_product", "unknown in-app product")
+	// ErrIAPAccountMismatch means the purchase belongs to another Chat account.
+	ErrIAPAccountMismatch = apperr.New("iap.account_mismatch", "the purchase belongs to another account")
+)

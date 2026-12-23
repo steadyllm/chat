@@ -256,6 +256,15 @@ export interface AnnouncementStateRequest {
   updatedAt: string;
 }
 
+export interface AppleNotificationRequest {
+  signedPayload: string;
+}
+
+export interface AppleTransactionsRequest {
+  /** @minItems 1 */
+  signedTransactions: string[];
+}
+
 export interface AuditLogListResponseDoc {
   data: {
     results: AuditLogResponse[];
@@ -1869,6 +1878,16 @@ export interface GetKnowledgeBaseFileProcessingStatusesRequest {
   fileIDs: string[];
 }
 
+export interface GooglePurchase {
+  productId: string;
+  purchaseToken: string;
+}
+
+export interface GooglePurchasesRequest {
+  /** @minItems 1 */
+  purchases: GooglePurchase[];
+}
+
 export interface GroupModelsResponse {
   modelIDs: number[];
   rules: PermissionGroupModelRuleResponse[];
@@ -1886,6 +1905,35 @@ export interface GroupUsersResponse {
 export interface GroupUsersResponseDoc {
   data: GroupUsersResponse;
   errorMsg: string;
+}
+
+export interface IAPCatalogProductResponse {
+  billingInterval?: string;
+  creditNanousd?: number;
+  kind: string;
+  planId?: number;
+  planName?: string;
+  priceId?: number;
+  productId: string;
+}
+
+export interface IAPCatalogResponse {
+  accountToken: string;
+  products: IAPCatalogProductResponse[];
+  stores: string[];
+}
+
+export interface IAPResultResponse {
+  errorCode?: string;
+  externalOrderNo?: string;
+  productId: string;
+  /** Status is fulfilled, skipped (valid, nothing to grant) or failed. */
+  status: string;
+  store: string;
+}
+
+export interface IAPResultsResponse {
+  results: IAPResultResponse[];
 }
 
 export interface IdentityProviderDeleteResponse {
@@ -3238,6 +3286,10 @@ export interface PaymentOrderResponse {
 export interface PaymentTypeResponse {
   name: string;
   type: string;
+}
+
+export interface PaymentWebhookOKResponse {
+  ok: boolean;
 }
 
 export interface PermissionGroupDataResponse {
@@ -9333,6 +9385,87 @@ export namespace Billing {
     export type RequestBody = never;
     export type RequestHeaders = {};
     export type ResponseBody = BillingAccountResponseDoc;
+  }
+
+  /**
+   * @description App Store Server Notifications V2 回调。续费和购买通知按交易号幂等发放；退款等通知只记录
+   * @tags billing
+   * @name IapAppleNotificationsCreate
+   * @summary App Store 服务器通知
+   * @request POST:/billing/iap/apple/notifications
+   */
+  export namespace IapAppleNotificationsCreate {
+    export type RequestParams = {};
+    export type RequestQuery = {};
+    export type RequestBody = AppleNotificationRequest;
+    export type RequestHeaders = {};
+    export type ResponseBody = PaymentWebhookOKResponse;
+  }
+
+  /**
+   * @description 商店版 iOS App 在购买、恢复购买或启动时提交 StoreKit 2 签名交易，服务器验证后按交易号幂等发放订阅或充值
+   * @tags billing
+   * @name IapAppleTransactionsCreate
+   * @summary 提交 App Store 交易
+   * @request POST:/billing/iap/apple/transactions
+   * @secure
+   */
+  export namespace IapAppleTransactionsCreate {
+    export type RequestParams = {};
+    export type RequestQuery = {};
+    export type RequestBody = AppleTransactionsRequest;
+    export type RequestHeaders = {};
+    export type ResponseBody = IAPResultsResponse;
+  }
+
+  /**
+   * @description 返回商店版手机 App 可购买的商品、对应的套餐，以及当前用户的购买账号标识（StoreKit appAccountToken / Google Play obfuscatedAccountId）
+   * @tags billing
+   * @name IapCatalogList
+   * @summary 应用内购买商品目录
+   * @request GET:/billing/iap/catalog
+   * @secure
+   */
+  export namespace IapCatalogList {
+    export type RequestParams = {};
+    export type RequestQuery = {};
+    export type RequestBody = never;
+    export type RequestHeaders = {};
+    export type ResponseBody = IAPCatalogResponse;
+  }
+
+  /**
+   * @description Pub/Sub 推送订阅回调，地址需带 ?token=<IAP_GOOGLE_NOTIFICATION_TOKEN>。通知只用于定位购买，状态总是向 Google Play 重新查询
+   * @tags billing
+   * @name IapGoogleNotificationsCreate
+   * @summary Google Play 实时开发者通知
+   * @request POST:/billing/iap/google/notifications
+   */
+  export namespace IapGoogleNotificationsCreate {
+    export type RequestParams = {};
+    export type RequestQuery = {
+      /** 推送令牌 */
+      token: string;
+    };
+    export type RequestBody = never;
+    export type RequestHeaders = {};
+    export type ResponseBody = PaymentWebhookOKResponse;
+  }
+
+  /**
+   * @description 商店版安卓 App 在购买、恢复购买或启动时提交购买凭证，服务器向 Google Play 核实后按订单号幂等发放订阅或充值，并确认或消耗该购买
+   * @tags billing
+   * @name IapGooglePurchasesCreate
+   * @summary 提交 Google Play 购买
+   * @request POST:/billing/iap/google/purchases
+   * @secure
+   */
+  export namespace IapGooglePurchasesCreate {
+    export type RequestParams = {};
+    export type RequestQuery = {};
+    export type RequestBody = GooglePurchasesRequest;
+    export type RequestHeaders = {};
+    export type ResponseBody = IAPResultsResponse;
   }
 
   /**
