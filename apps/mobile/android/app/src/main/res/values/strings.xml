@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">SteadyLLM Chat</string>
-    <string name="title_activity_main">SteadyLLM Chat</string>
+    <string name="app_name">SteadyLLM</string>
+    <string name="title_activity_main">SteadyLLM</string>
     <string name="package_name">com.steadyllm.chat</string>
     <string name="custom_url_scheme">com.steadyllm.chat</string>
 </resources>

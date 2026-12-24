@@ -11,7 +11,9 @@ import type { CapacitorConfig } from "@capacitor/cli";
 //   - Android: https://capacitor.localhost
 const config: CapacitorConfig = {
   appId: "com.steadyllm.chat",
-  appName: "SteadyLLM Chat",
+  // Display name: SteadyLLM, 思迪AI on Chinese systems (Android values-zh,
+  // iOS zh-Hans/zh-Hant InfoPlist.strings). Native projects keep their own copy.
+  appName: "SteadyLLM",
   webDir: "www",
   server: {
     hostname: "capacitor.localhost",
