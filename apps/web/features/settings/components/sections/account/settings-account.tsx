@@ -89,6 +89,8 @@ export function SettingsAccount() {
     handleLogoutSession,
     handleBindIdentity,
     handleDeleteIdentity,
+    userCenterDeletionURL,
+    handleDeleteAccountInUserCenter,
   } = useSettingsAccount();
   const [twoFactorDialogOpen, setTwoFactorDialogOpen] = React.useState(false);
   const [twoFactorOpening, setTwoFactorOpening] = React.useState(false);
@@ -259,14 +261,24 @@ export function SettingsAccount() {
           <AlertDialogHeader>
             <AlertDialogTitle>{t("deleteDialog.title")}</AlertDialogTitle>
             <AlertDialogDescription>
-              {deleteVerificationAvailable ? t("deleteDialog.description") : t("deleteDialog.verificationUnavailable")}
+              {userCenterDeletionURL
+                ? t("deleteDialog.userCenterDescription")
+                : deleteVerificationAvailable
+                  ? t("deleteDialog.description")
+                  : t("deleteDialog.verificationUnavailable")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={deletingAccount}>{t("actions.cancel")}</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={beginDeleteAccountVerification} disabled={deletingAccount || !deleteVerificationAvailable}>
-              {deletingAccount ? <SpinnerLabel>{t("actions.deleting")}</SpinnerLabel> : t("actions.deleteAccount")}
-            </AlertDialogAction>
+            {userCenterDeletionURL ? (
+              <AlertDialogAction variant="destructive" onClick={() => void handleDeleteAccountInUserCenter()}>
+                {t("actions.continueInUserCenter")}
+              </AlertDialogAction>
+            ) : (
+              <AlertDialogAction variant="destructive" onClick={beginDeleteAccountVerification} disabled={deletingAccount || !deleteVerificationAvailable}>
+                {deletingAccount ? <SpinnerLabel>{t("actions.deleting")}</SpinnerLabel> : t("actions.deleteAccount")}
+              </AlertDialogAction>
+            )}
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

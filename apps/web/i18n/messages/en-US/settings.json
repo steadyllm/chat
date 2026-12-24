@@ -146,7 +146,8 @@
       "deleting": "Deleting",
       "bind": "Bind",
       "cancel": "Cancel",
-      "verify": "Verify"
+      "verify": "Verify",
+      "continueInUserCenter": "Continue"
     },
     "identity": {
       "title": "Linked identity providers",
@@ -185,7 +186,8 @@
         "twoFactor": "Enter your authenticator code or a recovery code to delete the account.",
         "email": "Send a code to your verified email, then enter it to delete the account."
       },
-      "verificationUnavailable": "Account deletion requires identity verification. Verify your email or enable two-factor authentication first."
+      "verificationUnavailable": "Account deletion requires identity verification. Verify your email or enable two-factor authentication first.",
+      "userCenterDescription": "Your account belongs to the SteadyLLM user center, where it is deleted: your account, chat history and personal information are removed, plans and balance are forfeited, and this cannot be undone."
     },
     "securityDialog": {
       "common": {
@@ -347,7 +349,8 @@
       "recoveryCodesRegenerated": "Recovery codes regenerated",
       "regenerateRecoveryCodesFailed": "Failed to regenerate recovery codes",
       "providerUnavailable": "This identity provider is not available for binding.",
-      "bindIdentityFailed": "Failed to bind identity provider"
+      "bindIdentityFailed": "Failed to bind identity provider",
+      "accountDeleted": "Account deleted"
     }
   },
   "chatPage": {
