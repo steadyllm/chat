@@ -370,6 +370,8 @@ func NewAppWithOptions(opts Options) (*App, error) {
 	authService.SetAuditWriter(auditService)
 	settingsService.SetAuthSafetyService(authService)
 	authService.SetSubscriptionResolver(billingService)
+	// The user center deletes the bound Chat account when its owner deletes theirs.
+	billingIntegration.SetAccountDeleter(authService)
 	var bootstrapSuperAdmin *auth.BootstrapSuperAdmin
 	if cfg.LocalMode {
 		// 本地模式：唯一用户无密码、无初始化引导，通过启动握手拿到的一次性授权凭证登录。

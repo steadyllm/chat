@@ -8,9 +8,12 @@ import (
 	"testing"
 	"time"
 
+	appauth "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/auth"
 	appbilling "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/billing"
 	domain "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/domain/billing"
+	domainknowledgebase "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/domain/knowledgebase"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/repository"
+	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/transport/http/middleware"
 	"github.com/gin-gonic/gin"
 )
 
@@ -121,5 +124,95 @@ func TestIntegrationHandlerRequiresDedicatedTokenAndStrictBody(t *testing.T) {
 	w = request(http.MethodGet, "/orders/missing", auth, "")
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("missing: %d %s", w.Code, w.Body.String())
+	}
+}
+
+type deleteUserRepoStub struct {
+	integrationRepoStub
+}
+
+func (s *deleteUserRepoStub) ResolveIntegrationUser(_ context.Context, provider, subject string) (*domain.IntegrationUser, error) {
+	if provider == "steadyllm" && subject == "7" {
+		return &domain.IntegrationUser{UserID: 42, Status: "active"}, nil
+	}
+	return nil, repository.ErrNotFound
+}
+
+type accountDeleterStub struct {
+	deleted    []uint
+	requestIDs []string
+	err        error
+}
+
+func (s *accountDeleterStub) DeleteAccountForDeletedIdentity(_ context.Context, userID uint, requestID string) error {
+	s.requestIDs = append(s.requestIDs, requestID)
+	if s.err != nil {
+		return s.err
+	}
+	s.deleted = append(s.deleted, userID)
+	return nil
+}
+
+func TestIntegrationHandlerDeletesTheAccountOfADeletedIdentity(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	token := strings.Repeat("ab", 32)
+	handler, err := NewIntegrationHandler(appbilling.NewIntegrationService(nil, &deleteUserRepoStub{}), token, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine := gin.New()
+	engine.Use(middleware.RequestID())
+	handler.RegisterRoutes(engine.Group("/api/v1/integration"))
+	request := func(auth, payload string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/integration/users/delete", strings.NewReader(payload))
+		req.Header.Set("Content-Type", "application/json")
+		if auth != "" {
+			req.Header.Set("Authorization", auth)
+		}
+		w := httptest.NewRecorder()
+		engine.ServeHTTP(w, req)
+		return w
+	}
+	auth := "Bearer " + token
+	bound := `{"provider":"steadyllm","subject":"7"}`
+
+	if w := request(auth, bound); w.Code != http.StatusNotFound {
+		t.Fatalf("without a deleter: %d %s", w.Code, w.Body.String())
+	}
+	deleter := &accountDeleterStub{}
+	handler.SetAccountDeleter(deleter)
+
+	if w := request("", bound); w.Code != http.StatusUnauthorized || len(deleter.deleted) != 0 {
+		t.Fatalf("unauthenticated: %d", w.Code)
+	}
+	for _, malformed := range []string{`{}`, `{"provider":"steadyllm"}`, `{"provider":"steadyllm","subject":"7","extra":1}`} {
+		if w := request(auth, malformed); w.Code != http.StatusBadRequest || len(deleter.deleted) != 0 {
+			t.Fatalf("body=%q: %d", malformed, w.Code)
+		}
+	}
+	w := request(auth, bound)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"deleted":true`) || len(deleter.deleted) != 1 || deleter.deleted[0] != 42 {
+		t.Fatalf("bound identity: %d %s %v", w.Code, w.Body.String(), deleter.deleted)
+	}
+	w = request(auth, `{"provider":"steadyllm","subject":"8"}`)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"deleted":false`) || len(deleter.deleted) != 1 {
+		t.Fatalf("unbound identity: %d %s", w.Code, w.Body.String())
+	}
+	if deleter.requestIDs[0] == "" {
+		t.Fatal("the deletion was audited without the request id")
+	}
+
+	// Permanent refusals are not server failures: the caller must stop retrying.
+	for _, refusal := range []struct {
+		err  error
+		code int
+	}{
+		{appauth.ErrDeleteSuperAdminNotAllowed, http.StatusForbidden},
+		{domainknowledgebase.ErrBuiltinFileOwnerDeleteBlocked, http.StatusConflict},
+	} {
+		deleter.err = refusal.err
+		if w := request(auth, bound); w.Code != refusal.code {
+			t.Fatalf("%v: %d %s", refusal.err, w.Code, w.Body.String())
+		}
 	}
 }

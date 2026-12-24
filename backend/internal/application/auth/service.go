@@ -956,6 +956,33 @@ func (s *Service) DeleteAccount(
 		return ErrSecurityVerificationCodeInvalid
 	}
 
+	return s.deleteAccountData(ctx, item, requestID, auditCtx, "self")
+}
+
+// DeleteAccountForDeletedIdentity deletes an account whose owner deleted it at
+// the identity provider (for example the SteadyLLM user center, through the
+// billing integration). The provider already verified the owner, so no code is
+// asked for here.
+func (s *Service) DeleteAccountForDeletedIdentity(ctx context.Context, userID uint, requestID string) error {
+	item, err := s.repo.GetByID(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if item.Role == domainuser.RoleSuperAdmin {
+		return ErrDeleteSuperAdminNotAllowed
+	}
+	return s.deleteAccountData(ctx, item, requestID, requestmeta.SessionAuditContext{}, "identity_provider")
+}
+
+// deleteAccountData removes the account and its files and records the outcome.
+func (s *Service) deleteAccountData(
+	ctx context.Context,
+	item *domainuser.User,
+	requestID string,
+	auditCtx requestmeta.SessionAuditContext,
+	source string,
+) error {
+	userID := item.ID
 	normalizedAuditCtx := s.resolveSessionAuditContext(ctx, auditCtx)
 	storagePaths, err := s.repo.ListDistinctFileStoragePathsByUserID(ctx, userID)
 	if err != nil {
@@ -973,6 +1000,7 @@ func (s *Service) DeleteAccount(
 					"user_id":   userID,
 					"username":  item.Username,
 					"public_id": item.PublicID,
+					"source":    source,
 				}),
 			},
 		)
@@ -1015,6 +1043,7 @@ func (s *Service) DeleteAccount(
 				"user_id":                  userID,
 				"username":                 item.Username,
 				"public_id":                item.PublicID,
+				"source":                   source,
 				"client_ip":                normalizedAuditCtx.ClientIP,
 				"location":                 normalizedAuditCtx.LocationLabel(),
 				"storage_file_count":       len(storagePaths),
