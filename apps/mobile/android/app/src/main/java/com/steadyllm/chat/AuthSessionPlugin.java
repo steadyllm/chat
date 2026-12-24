@@ -12,23 +12,37 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.lang.ref.WeakReference;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 
 /**
  * Sign-in sheet for the OAuth redirect flow: { url, callbackScheme } -> { url }.
  *
- * Opens the authorization page in Custom Tabs when a browser on the device
- * supports them, and otherwise in AuthWebViewActivity, a WebView screen inside
- * the app. Many phones sold without Google services (Huawei, for example) have
- * no Custom Tabs browser, and the plain browser intent used to throw users out
- * of the app. The call resolves with the redirect URL once the page navigates
- * to callbackScheme, and rejects with code CANCELLED when the user closes the
- * sheet first.
+ * Opens the authorization page in Custom Tabs when one of the browsers in
+ * CUSTOM_TABS_BROWSERS is installed, and otherwise in AuthWebViewActivity, a
+ * WebView screen inside the app. Other browsers that claim Custom Tabs support
+ * do not all honour it: Huawei Browser, for one, opens the page as its own
+ * full browser, which throws users out of the app. The call resolves with the
+ * redirect URL once the page navigates to callbackScheme, and rejects with code
+ * CANCELLED when the user closes the sheet first.
  */
 @CapacitorPlugin(name = "AuthSession")
 public class AuthSessionPlugin extends Plugin {
 
     static final String CANCELLED = "CANCELLED";
+
+    /** Browsers known to show Custom Tabs as a sheet over the app, in order of preference. */
+    private static final List<String> CUSTOM_TABS_BROWSERS = Arrays.asList(
+        "com.android.chrome",
+        "com.chrome.beta",
+        "com.chrome.dev",
+        "com.chrome.canary",
+        "com.microsoft.emmx",
+        "org.mozilla.firefox",
+        "com.sec.android.app.sbrowser",
+        "com.brave.browser"
+    );
 
     private static WeakReference<AuthSessionPlugin> active = new WeakReference<>(null);
 
@@ -52,7 +66,7 @@ public class AuthSessionPlugin extends Plugin {
         pendingScheme = scheme.toLowerCase(Locale.ROOT);
         active = new WeakReference<>(this);
 
-        String customTabsPackage = CustomTabsClient.getPackageName(getContext(), null);
+        String customTabsPackage = CustomTabsClient.getPackageName(getContext(), CUSTOM_TABS_BROWSERS, true);
         if (customTabsPackage != null) {
             inCustomTab = true;
             CustomTabsIntent tabs = new CustomTabsIntent.Builder().setShowTitle(true).build();
