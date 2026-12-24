@@ -38,7 +38,7 @@ import { clearSessionAndRedirectToLogin } from "@/shared/auth/session";
 import { useCapabilities } from "@/shared/capabilities";
 import { resolveUserMenuLink } from "@/shared/config/branding-links";
 import { useBranding } from "@/shared/config/branding-provider";
-import { openUserCenterAccountDeletion, userCenterAccountDeletionURL } from "@/shared/platform/account-deletion";
+import { USER_CENTER_IDENTITY_PROVIDER, openUserCenterAccountDeletion, userCenterAccountDeletionURL } from "@/shared/platform/account-deletion";
 
 type UseSettingsAccountResult = {
   viewer: UserDTO | null;
@@ -460,9 +460,10 @@ export function useSettingsAccount(): UseSettingsAccountResult {
   // account's: deleting it there also deletes this Chat account.
   const branding = useBranding();
   const userCenterURL = resolveUserMenuLink(branding.userCenterURL, undefined);
+  const hasUserCenterIdentity = identities.some((identity) => identity.providerSlug === USER_CENTER_IDENTITY_PROVIDER);
   const userCenterDeletionURL = React.useMemo(
-    () => (userCenterURL && identities.length > 0 ? userCenterAccountDeletionURL(userCenterURL) : null),
-    [identities.length, userCenterURL],
+    () => (userCenterURL && hasUserCenterIdentity ? userCenterAccountDeletionURL(userCenterURL) : null),
+    [hasUserCenterIdentity, userCenterURL],
   );
 
   const handleDeleteAccountInUserCenter = React.useCallback(async () => {

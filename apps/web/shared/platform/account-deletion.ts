@@ -9,6 +9,14 @@ import { isMobileApp } from "./runtime";
  * for accounts that sign in through it. The mobile app asks the page to return
  * to the app when it is done.
  */
+/**
+ * Slug of the identity provider that signs in through the user center. It
+ * matches the main site's CHAT_BILLING_PROVIDER_SLUG, which the main site uses
+ * to delete the linked Chat account. Accounts linked only to other providers
+ * (GitHub, Google, ...) keep the local deletion flow.
+ */
+export const USER_CENTER_IDENTITY_PROVIDER = "steadyllm";
+
 export function userCenterAccountDeletionURL(userCenterURL: string): string {
   const url = new URL(userCenterURL);
   url.hash = isMobileApp() ? "/account/delete?return=app" : "/account/delete";
