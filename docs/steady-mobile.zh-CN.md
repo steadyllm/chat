@@ -2,6 +2,8 @@
 
 `apps/mobile` 是 Capacitor 9 外壳，打包的是 `apps/web` 的静态导出，和桌面端共用同一套网页代码。手机 App 固定连接一个服务器，默认是 `https://chat.steadyllm.com`，在构建时写死，没有服务器设置页。
 
+桌面上显示的 App 名称：中文系统是“思迪AI”，其他语言是“SteadyLLM”。安卓在 `android/app/src/main/res/values-zh/strings.xml` 和 `values/strings.xml`，iOS 在 `ios/App/App/zh-Hans.lproj`、`zh-Hant.lproj`、`en.lproj` 的 `InfoPlist.strings`（`Info.plist` 里的 `CFBundleDisplayName` 是默认值）。商店里显示的名称在 App Store Connect 和 Google Play 管理中心里另外填写，可以按语言分别设置。
+
 ## 环境要求
 
 - Node.js 24 或更高版本（Capacitor CLI 9 的要求，仓库其他部分仍支持 Node 22）
