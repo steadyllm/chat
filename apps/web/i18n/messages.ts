@@ -19,6 +19,7 @@ import enDesktopDownloads from "@/i18n/messages/en-US/desktop-downloads.json";
 import enDesktopNetwork from "@/i18n/messages/en-US/desktop-network.json";
 import enDesktopSetup from "@/i18n/messages/en-US/desktop-setup.json";
 import enDesktopTabs from "@/i18n/messages/en-US/desktop-tabs.json";
+import enAndroidUpdate from "@/i18n/messages/en-US/android-update.json";
 import enDesktopUpdate from "@/i18n/messages/en-US/desktop-update.json";
 import enChat from "@/i18n/messages/en-US/chat.json";
 import enCommon from "@/i18n/messages/en-US/common.json";
@@ -50,6 +51,7 @@ const ENGLISH_MESSAGES = {
   desktopSetup: enDesktopSetup,
   desktopTabs: enDesktopTabs,
   desktopUpdate: enDesktopUpdate,
+  androidUpdate: enAndroidUpdate,
   recent: enRecent,
   share: enShare,
   files: enFiles,
@@ -132,6 +134,7 @@ export async function loadLocaleMessages(locale: AppLocale): Promise<AppMessages
     desktopSetup,
     desktopTabs,
     desktopUpdate,
+    androidUpdate,
     common,
     conversation,
     errors,
@@ -167,6 +170,7 @@ export async function loadLocaleMessages(locale: AppLocale): Promise<AppMessages
     import("@/i18n/messages/zh-CN/desktop-setup.json"),
     import("@/i18n/messages/zh-CN/desktop-tabs.json"),
     import("@/i18n/messages/zh-CN/desktop-update.json"),
+    import("@/i18n/messages/zh-CN/android-update.json"),
     import("@/i18n/messages/zh-CN/common.json"),
     import("@/i18n/messages/zh-CN/conversation.json"),
     import("@/i18n/messages/zh-CN/errors.json"),
@@ -204,6 +208,7 @@ export async function loadLocaleMessages(locale: AppLocale): Promise<AppMessages
     desktopSetup: desktopSetup.default,
     desktopTabs: desktopTabs.default,
     desktopUpdate: desktopUpdate.default,
+    androidUpdate: androidUpdate.default,
     common: common.default,
     conversation: conversation.default,
     errors: errors.default,

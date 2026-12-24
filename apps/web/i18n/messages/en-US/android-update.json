@@ -1,0 +1,10 @@
+{
+  "available": "Version {version} is available",
+  "update": "Update",
+  "downloading": "Downloading update… {percent}%",
+  "allowInstall": "Allow \"Install unknown apps\" in the settings that just opened, then come back and tap Install",
+  "install": "Install",
+  "installerOpened": "Confirm the update to {version} in the system installer",
+  "failed": "Update failed: {message}",
+  "retry": "Retry"
+}

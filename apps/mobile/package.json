@@ -18,7 +18,8 @@
     "open:ios": "cap open ios",
     "open:android": "cap open android",
     "run:ios": "cap run ios",
-    "run:android": "cap run android"
+    "run:android": "cap run android --flavor store",
+    "run:android:direct": "cap run android --flavor direct"
   },
   "dependencies": {
     "@capacitor/android": "9.2.1",

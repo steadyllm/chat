@@ -22,6 +22,19 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // How the app is distributed. Pair each with its web build (see
+    // docs/steady-mobile.zh-CN.md): `pnpm sync` + store (Google Play, in-app
+    // purchase), `pnpm sync:direct` + direct (the APK we host, user center
+    // payments and in-app updates from https://<server>/android/latest.json).
+    flavorDimensions = ["distribution"]
+    productFlavors {
+        store {
+            dimension "distribution"
+        }
+        direct {
+            dimension "distribution"
+        }
+    }
     buildTypes {
         release {
             minifyEnabled true
