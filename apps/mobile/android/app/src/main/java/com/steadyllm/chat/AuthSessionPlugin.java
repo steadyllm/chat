@@ -108,6 +108,24 @@ public class AuthSessionPlugin extends Plugin {
         return pendingScheme != null && pendingScheme.equalsIgnoreCase(uri.getScheme());
     }
 
+    /**
+     * Called by AuthWebViewActivity for a provider that refuses embedded sign-in:
+     * open the page in the phone's browser and keep the call pending. The
+     * redirect arrives through handleOnNewIntent. There is no reliable signal
+     * that the user gave up in the browser, so the call is only cancelled by the
+     * next start().
+     */
+    static void continueInBrowser(android.app.Activity from, Uri uri) {
+        AuthSessionPlugin plugin = active.get();
+        if (plugin != null) plugin.inCustomTab = false;
+        Intent intent = new Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE);
+        try {
+            from.startActivity(intent);
+        } catch (android.content.ActivityNotFoundException error) {
+            if (plugin != null) plugin.cancelPending();
+        }
+    }
+
     /** Called by AuthWebViewActivity. */
     static void deliverFromWebView(String url) {
         AuthSessionPlugin plugin = active.get();

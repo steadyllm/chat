@@ -78,6 +78,17 @@ export function clearProviderBridgeRequest(slug: string): void {
   window.sessionStorage.removeItem(providerBridgeStorageKey(slug));
 }
 
+/**
+ * Clear the stored request only while it is still this attempt's. A second tap
+ * on the same provider stores its own request and cancels the first sheet; the
+ * first attempt's cleanup must not delete the second one's verifier.
+ */
+function clearOwnProviderBridgeRequest(slug: string, clientState: string): void {
+  if (readProviderBridgeRequest(slug)?.state === clientState) {
+    clearProviderBridgeRequest(slug);
+  }
+}
+
 function base64URL(bytes: Uint8Array): string {
   let binary = "";
   bytes.forEach((byte) => {
@@ -162,7 +173,7 @@ export async function beginProviderAuthorization(
     // The shared callback page verifies the state and exchanges the grant.
     return `/auth/callback${callback.search}`;
   } catch (error) {
-    clearProviderBridgeRequest(input.slug);
+    clearOwnProviderBridgeRequest(input.slug, clientState);
     if (desktop) {
       void stopOAuthLoopback();
     }

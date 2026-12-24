@@ -31,7 +31,8 @@ import java.util.Locale;
  * AuthSessionPlugin). Shows the authorization page with its host in a top bar,
  * so the user can see which site they are signing in to, and hands the
  * redirect to the plugin as soon as the page navigates to the callback scheme.
- * Only https pages load here; any other scheme ends the sign-in.
+ * Only https pages load here; any other scheme ends the sign-in. Providers that
+ * refuse embedded sign-in (Google) continue in the phone's browser.
  */
 public class AuthWebViewActivity extends AppCompatActivity {
 
@@ -142,8 +143,24 @@ public class AuthWebViewActivity extends AppCompatActivity {
             deliver(uri.toString());
             return true;
         }
+        if (scheme.equals("https") && refusesEmbeddedSignIn(uri.getHost())) {
+            // Google answers disallowed_useragent inside a WebView. Continue in the
+            // phone's browser; its redirect comes back to MainActivity.
+            delivered = true;
+            AuthSessionPlugin.continueInBrowser(this, uri);
+            finish();
+            return true;
+        }
         // Only https pages; anything else (intent:, tel:, http:) is not part of sign-in.
         return !scheme.equals("https");
+    }
+
+    /** Identity providers that refuse to sign in inside an embedded WebView. */
+    private static boolean refusesEmbeddedSignIn(String host) {
+        if (host == null) return false;
+        String value = host.toLowerCase(Locale.ROOT);
+        return value.equals("accounts.google.com") || value.endsWith(".accounts.google.com")
+            || value.equals("accounts.youtube.com");
     }
 
     private void showHost(String pageUrl) {
