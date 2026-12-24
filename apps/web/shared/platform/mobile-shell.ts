@@ -2,6 +2,8 @@
 
 import type { LoginData } from "@/shared/api/auth-types";
 import { ApiError, apiRequest } from "@/shared/api/http-client";
+import { isRecord } from "@/shared/lib/type-guards";
+
 import { isMobileApp } from "./runtime";
 
 // Bindings for the Capacitor shell (apps/mobile). Plugins are imported lazily so
@@ -108,6 +110,57 @@ export async function openMobileBrowser(url: string): Promise<void> {
 async function closeMobileBrowser(): Promise<void> {
   const { Browser } = await import("@capacitor/browser");
   await Browser.close().catch(() => undefined);
+}
+
+type AuthSessionPlugin = {
+  start(options: { url: string; callbackScheme: string }): Promise<{ url: string }>;
+};
+
+// Travels inside an object for the same reason as secureStorageModule above.
+type AuthSessionHandle = { plugin: AuthSessionPlugin };
+
+async function loadAuthSession(): Promise<AuthSessionHandle | null> {
+  const { Capacitor, registerPlugin } = await import("@capacitor/core");
+  // App-local plugin (apps/mobile AuthSessionPlugin); older shells lack it.
+  return Capacitor.isPluginAvailable("AuthSession") ? { plugin: registerPlugin<AuthSessionPlugin>("AuthSession") } : null;
+}
+
+function isCancelledSignIn(error: unknown): boolean {
+  return isRecord(error) && error.code === "CANCELLED";
+}
+
+/**
+ * Open the provider's authorization page in the system sign-in sheet and
+ * resolve with the redirect to MOBILE_OAUTH_REDIRECT_URI. iOS uses
+ * ASWebAuthenticationSession, which closes itself on the redirect; Android
+ * uses Custom Tabs, or an in-app WebView screen on phones with no Custom Tabs
+ * browser, so sign-in never leaves the app. Rejects with an AbortError when the
+ * user closes the sheet. The shared callback page verifies the state against
+ * the stored request before any exchange.
+ */
+export async function authorizeInMobileSheet(url: string): Promise<URL> {
+  const handle = await loadAuthSession();
+  if (!handle) {
+    // Listen before opening, so a fast redirect cannot be missed.
+    const callback = waitForMobileOAuthCallback();
+    await openMobileBrowser(url);
+    return callback;
+  }
+  const callbackScheme = new URL(MOBILE_OAUTH_REDIRECT_URI).protocol.slice(0, -1);
+  let result: { url: string };
+  try {
+    result = await handle.plugin.start({ url, callbackScheme });
+  } catch (error) {
+    if (isCancelledSignIn(error)) {
+      throw new DOMException("OAuth sign-in cancelled", "AbortError");
+    }
+    throw error;
+  }
+  const callback = new URL(result.url);
+  if (`${callback.protocol}${callback.pathname}` !== MOBILE_OAUTH_REDIRECT_URI) {
+    throw new Error("unexpected OAuth redirect");
+  }
+  return callback;
 }
 
 /**

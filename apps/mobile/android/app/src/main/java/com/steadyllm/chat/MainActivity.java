@@ -8,6 +8,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        registerPlugin(AuthSessionPlugin.class);
         DistributionPlugins.register(this);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
