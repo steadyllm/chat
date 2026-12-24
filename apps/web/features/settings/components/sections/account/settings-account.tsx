@@ -91,6 +91,7 @@ export function SettingsAccount() {
     handleDeleteIdentity,
     userCenterDeletionURL,
     handleDeleteAccountInUserCenter,
+    canDeleteAccount,
   } = useSettingsAccount();
   const [twoFactorDialogOpen, setTwoFactorDialogOpen] = React.useState(false);
   const [twoFactorOpening, setTwoFactorOpening] = React.useState(false);
@@ -166,6 +167,7 @@ export function SettingsAccount() {
         onOpenTwoFactorDialog={handleOpenTwoFactor}
         onStartTwoFactorSetup={handleStartTwoFactor}
         onLogoutAll={() => void handleLogoutAll()}
+        canDeleteAccount={canDeleteAccount}
         onOpenDeleteDialog={() => setDeleteDialogOpen(true)}
       />
 

@@ -38,6 +38,7 @@ import { clearSessionAndRedirectToLogin } from "@/shared/auth/session";
 import { useCapabilities } from "@/shared/capabilities";
 import { resolveUserMenuLink } from "@/shared/config/branding-links";
 import { useBranding } from "@/shared/config/branding-provider";
+import { isAppleApp } from "@/shared/platform/runtime";
 import { USER_CENTER_IDENTITY_PROVIDER, openUserCenterAccountDeletion, userCenterAccountDeletionURL } from "@/shared/platform/account-deletion";
 
 type UseSettingsAccountResult = {
@@ -91,6 +92,8 @@ type UseSettingsAccountResult = {
   clearTwoFactorRecoveryCodes: () => void;
   handleLogoutAll: () => Promise<void>;
   handleDeleteAccount: (payload: { verificationMethod: SecurityVerificationMethod; code: string }) => Promise<void>;
+  /** Only the iOS app offers account deletion; other clients hide it. */
+  canDeleteAccount: boolean;
   /** Set when the account signs in through the user center, which then owns its deletion. */
   userCenterDeletionURL: string | null;
   handleDeleteAccountInUserCenter: () => Promise<void>;
@@ -456,6 +459,13 @@ export function useSettingsAccount(): UseSettingsAccountResult {
     }
   }, [deletingAccount, t, translateError]);
 
+  // Account deletion is offered only in the iOS app. Read after mount: the
+  // static export renders without the native bridge.
+  const [canDeleteAccount, setCanDeleteAccount] = React.useState(false);
+  React.useEffect(() => {
+    setCanDeleteAccount(isAppleApp());
+  }, []);
+
   // An account that signs in through the user center (SteadyLLM) is that
   // account's: deleting it there also deletes this Chat account.
   const branding = useBranding();
@@ -647,6 +657,7 @@ export function useSettingsAccount(): UseSettingsAccountResult {
     viewer,
     sessions,
     identities,
+    canDeleteAccount,
     userCenterDeletionURL,
     handleDeleteAccountInUserCenter,
     identityProviders,

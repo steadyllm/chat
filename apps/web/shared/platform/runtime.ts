@@ -35,6 +35,14 @@ export function resolveAppStore(): "apple" | "google" | null {
 }
 
 /**
+ * True in the iOS app. Account deletion is offered only there: the App Store
+ * requires it inside the app, and other clients do not show it.
+ */
+export function isAppleApp(): boolean {
+  return resolveAppStore() === "apple";
+}
+
+/**
  * True in the App Store and Google Play builds. Store rules require plans to be
  * sold through in-app purchase there, so purchase links to the user center,
  * Chat's own checkout and gift card redemption are all hidden.
