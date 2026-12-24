@@ -8,9 +8,12 @@ import (
 	"testing"
 	"time"
 
+	appauth "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/auth"
 	appbilling "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/billing"
 	domain "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/domain/billing"
+	domainknowledgebase "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/domain/knowledgebase"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/repository"
+	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/transport/http/middleware"
 	"github.com/gin-gonic/gin"
 )
 
@@ -136,10 +139,16 @@ func (s *deleteUserRepoStub) ResolveIntegrationUser(_ context.Context, provider,
 }
 
 type accountDeleterStub struct {
-	deleted []uint
+	deleted    []uint
+	requestIDs []string
+	err        error
 }
 
-func (s *accountDeleterStub) DeleteAccountForDeletedIdentity(_ context.Context, userID uint, _ string) error {
+func (s *accountDeleterStub) DeleteAccountForDeletedIdentity(_ context.Context, userID uint, requestID string) error {
+	s.requestIDs = append(s.requestIDs, requestID)
+	if s.err != nil {
+		return s.err
+	}
 	s.deleted = append(s.deleted, userID)
 	return nil
 }
@@ -152,6 +161,7 @@ func TestIntegrationHandlerDeletesTheAccountOfADeletedIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	engine := gin.New()
+	engine.Use(middleware.RequestID())
 	handler.RegisterRoutes(engine.Group("/api/v1/integration"))
 	request := func(auth, payload string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/integration/users/delete", strings.NewReader(payload))
@@ -187,5 +197,22 @@ func TestIntegrationHandlerDeletesTheAccountOfADeletedIdentity(t *testing.T) {
 	w = request(auth, `{"provider":"steadyllm","subject":"8"}`)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"deleted":false`) || len(deleter.deleted) != 1 {
 		t.Fatalf("unbound identity: %d %s", w.Code, w.Body.String())
+	}
+	if deleter.requestIDs[0] == "" {
+		t.Fatal("the deletion was audited without the request id")
+	}
+
+	// Permanent refusals are not server failures: the caller must stop retrying.
+	for _, refusal := range []struct {
+		err  error
+		code int
+	}{
+		{appauth.ErrDeleteSuperAdminNotAllowed, http.StatusForbidden},
+		{domainknowledgebase.ErrBuiltinFileOwnerDeleteBlocked, http.StatusConflict},
+	} {
+		deleter.err = refusal.err
+		if w := request(auth, bound); w.Code != refusal.code {
+			t.Fatalf("%v: %d %s", refusal.err, w.Code, w.Body.String())
+		}
 	}
 }

@@ -13,9 +13,12 @@ import (
 	"strings"
 	"time"
 
+	appauth "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/auth"
 	appbilling "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/billing"
 	domain "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/domain/billing"
+	domainknowledgebase "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/domain/knowledgebase"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/shared/response"
+	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/transport/http/middleware"
 	"github.com/gin-gonic/gin"
 )
 
@@ -222,8 +225,17 @@ func (h *IntegrationHandler) deleteUser(c *gin.Context) {
 		integrationError(c, err)
 		return
 	}
-	if err = h.accounts.DeleteAccountForDeletedIdentity(c.Request.Context(), user.UserID, c.GetHeader("X-Request-ID")); err != nil {
-		integrationError(c, err)
+	if err = h.accounts.DeleteAccountForDeletedIdentity(c.Request.Context(), user.UserID, middleware.MustRequestID(c)); err != nil {
+		// Permanent refusals answer like the self-service deletion does, so the
+		// caller stops retrying instead of treating them as server failures.
+		switch {
+		case errors.Is(err, appauth.ErrDeleteSuperAdminNotAllowed):
+			response.ErrorFrom(c, http.StatusForbidden, err)
+		case errors.Is(err, domainknowledgebase.ErrBuiltinFileOwnerDeleteBlocked):
+			response.ErrorWithCode(c, http.StatusConflict, "knowledge_base.owner_file_reference")
+		default:
+			integrationError(c, err)
+		}
 		return
 	}
 	response.Success(c, gin.H{"deleted": true})
