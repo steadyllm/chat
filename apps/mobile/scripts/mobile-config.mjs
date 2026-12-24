@@ -38,3 +38,30 @@ export function resolveMobileDistribution(raw) {
   }
   return value;
 }
+
+/** versionCode and versionName from android/app/build.gradle. */
+export function readAndroidVersion(gradle) {
+  const code = /^\s*versionCode\s+(\d+)\s*$/mu.exec(gradle)?.[1];
+  const name = /^\s*versionName\s+"([^"]+)"\s*$/mu.exec(gradle)?.[1];
+  if (!code || !name) {
+    throw new Error("versionCode / versionName not found in build.gradle");
+  }
+  return { versionCode: Number(code), versionName: name };
+}
+
+/**
+ * Release manifest the self-hosted APK polls (<server>/android/latest.json);
+ * apps/web/shared/platform/android-updater.ts reads the same shape.
+ */
+export function buildAndroidReleaseManifest({ versionCode, versionName, notes = "", url, sha256 }) {
+  if (!Number.isInteger(versionCode) || versionCode <= 0) {
+    throw new Error(`versionCode must be a positive integer: ${versionCode}`);
+  }
+  if (!/^[0-9a-f]{64}$/u.test(sha256)) {
+    throw new Error("sha256 must be 64 lowercase hex characters");
+  }
+  if (new URL(url).protocol !== "https:") {
+    throw new Error(`APK url must use https: ${url}`);
+  }
+  return { versionCode, versionName, notes, url, sha256 };
+}

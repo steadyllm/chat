@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Direct (self-hosted APK) flavor only: the in-app updater hands a downloaded
+     APK to the system installer. Google Play forbids this permission and
+     self-updates, so the store flavor never merges this manifest. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+</manifest>

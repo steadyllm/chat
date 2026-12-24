@@ -8,6 +8,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        DistributionPlugins.register(this);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         bridge.setWebViewClient(new NextExportWebViewClient(bridge, getAssets()));

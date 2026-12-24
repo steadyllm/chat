@@ -24,6 +24,7 @@ const FEATURE_DOMAINS = {
   files: "file",
   "knowledge-bases": "knowledge-base",
   library: "library",
+  mobile: "mobile",
   recent: "recent",
   settings: "settings",
   share: "share",

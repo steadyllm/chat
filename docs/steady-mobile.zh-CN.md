@@ -19,7 +19,7 @@ cd apps/mobile
 pnpm sync            # 构建商店版网页（固定服务器、App 内购买）并同步到 iOS 和安卓工程
 pnpm sync:direct     # 构建自己发行的安卓 APK（保留用户中心付款），只同步安卓工程
 pnpm open:ios        # 用 Xcode 打开，选模拟器或真机运行
-pnpm open:android    # 用 Android Studio 打开
+pnpm open:android    # 用 Android Studio 打开（Build Variants 里选 storeDebug 或 directDebug）
 ```
 
 连接测试服务器：`MOBILE_API_BASE_URL=https://staging.example.com pnpm sync`。地址必须是 https 根地址，不能带路径。
@@ -39,23 +39,39 @@ pnpm open:android    # 用 Android Studio 打开
 | 购买套餐和充值 | 商店版（iOS 全部、Google Play 版）走 App 内购买，见下文“App 内购买”；自发 APK 和网页、桌面端一样去用户中心付款 |
 | 跨域 | 后端内置放行 iOS 的 `capacitor://capacitor.localhost`（及默认的 `capacitor://localhost`）和安卓的 `https://capacitor.localhost`，部署时无需配置 |
 | 页面路由 | 静态导出每个页面一个 HTML 文件，Capacitor 默认把无扩展名路径都回退到首页。iOS 用 `NextExportRouter`（`ios/App/App/CapacitorView.swift`），安卓用 `NextExportWebViewClient` 把 `/chat` 映射到 `chat.html` |
-| 桌面专属功能 | 托盘、多标签、自动更新、本地代理、下载桌面版入口在手机上都不显示 |
+| 桌面专属功能 | 托盘、多标签、本地代理、下载桌面版入口在手机上都不显示 |
+| 更新 | 商店版由 App Store / Google Play 更新；自发 APK 在 App 内检查并安装新版本，见下文“自发行 APK 和 App 内更新” |
 
 ## 发布
 
 ### 版本号
 
-根目录 `VERSION` 会同步到 `apps/mobile/package.json`、安卓 `versionName` 和 iOS `MARKETING_VERSION`（`node scripts/sync-version.mjs mobile`）。每次提交商店前还要手动递增构建号：安卓 `android/app/build.gradle` 的 `versionCode`，iOS 在 Xcode 里改 Build（`CURRENT_PROJECT_VERSION`）。
+根目录 `VERSION` 会同步到 `apps/mobile/package.json`、安卓 `versionName` 和 iOS `MARKETING_VERSION`（`node scripts/sync-version.mjs mobile`）。每次提交商店或发布自发 APK 前还要手动递增构建号：安卓 `android/app/build.gradle` 的 `versionCode`，iOS 在 Xcode 里改 Build（`CURRENT_PROJECT_VERSION`）。自发 APK 的 App 内更新只认 `versionCode`，它不变，已安装的用户就不会收到更新。
 
 ### Android
 
 1. 生成上传密钥（只做一次，妥善保管，不要提交到仓库）：
    `keytool -genkey -v -keystore steadyllm-upload.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000`
-2. 在 Android Studio 里选 Build > Generate Signed App Bundle / APK。
-   - 直接给用户下载：先运行 `pnpm sync:direct`，再选 APK
-   - 上架 Google Play：先运行 `pnpm sync`，再选 App Bundle（.aab）
+2. 在 Android Studio 里选 Build > Generate Signed App Bundle / APK。安卓工程有两个 flavor，要和网页构建配对：
+   - 直接给用户下载：先运行 `pnpm sync:direct`，再选 APK，flavor 选 **direct**（命令行 `./gradlew assembleDirectRelease`）
+   - 上架 Google Play：先运行 `pnpm sync`，再选 App Bundle（.aab），flavor 选 **store**（命令行 `./gradlew bundleStoreRelease`）
 
-   两种包的应用 id 相同，区别只在网页构建里的 `NEXT_PUBLIC_MOBILE_DISTRIBUTION`（`store` 或 `direct`）。打包前确认最后一次 sync 的是哪一种。
+   两种包的应用 id 相同。网页部分的区别在 `NEXT_PUBLIC_MOBILE_DISTRIBUTION`（`store` 或 `direct`），原生部分的区别是 direct 多了 App 内更新插件和 `REQUEST_INSTALL_PACKAGES` 权限（`android/app/src/direct`）。Google Play 不允许这个权限，也不允许 App 自行更新，所以商店包必须用 store flavor。打包前确认最后一次 sync 的是哪一种。
+   自发 APK 每次都要用**同一个签名密钥**签名，安卓只接受同一密钥签名的更新，换了密钥用户只能卸载重装。
+
+### 自发行 APK 和 App 内更新
+
+自发 APK 启动时、以及每次回到前台（最多每 4 小时一次）会读 `https://chat.steadyllm.com/android/latest.json`。发现 `versionCode` 比自己大，就弹出“新版本可用”，用户点“更新”后在 App 内下载 APK，校验 SHA-256、包名和版本号，然后打开系统安装界面。第一次更新时安卓会先要求在设置里允许本 App“安装未知应用”，允许后回到 App 再点“安装”。安装界面必须由用户确认，安卓不允许 App 静默升级自己。没有发布清单或网络不通时不提示。
+
+发布步骤：
+
+1. 递增 `android/app/build.gradle` 的 `versionCode`，按上面的方法打出签名的 direct APK。
+2. 生成发布文件：`node scripts/android-release.mjs <签名后的.apk> --notes "本次更新内容"`。它会把 APK 复制成 `dist/android/SteadyLLM-<版本>-<versionCode>.apk`，并在旁边写好 `latest.json`（含下载地址和 SHA-256）。连别的服务器时加 `MOBILE_API_BASE_URL=https://…`。
+3. 上传到服务器的 `/www/sites/chat.steadyllm.com/index/android/`：**先传 APK，最后传 `latest.json`**，避免客户端在 APK 到位前就去下载。可以同时放一个 `index.html` 作为下载页。
+4. 第一次发布前把 `deploy/chat-android/nginx.conf` 放进 Chat 站点的 proxy include 目录并重载 nginx（`latest.json` 要带 `Cache-Control: no-cache` 和 `Access-Control-Allow-Origin`，否则 App 读不到）。
+5. 验证：`curl -sI https://chat.steadyllm.com/android/latest.json` 看到 200、`application/json` 和 `no-cache`；用旧版本 App 回到前台，确认出现更新提示并能装上。
+
+在这个功能之前装的自发 APK 没有更新插件，不会提示，需要用户手动下载新版覆盖安装一次。
 
 ### iOS
 
