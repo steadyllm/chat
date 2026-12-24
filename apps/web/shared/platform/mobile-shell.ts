@@ -138,27 +138,46 @@ function isCancelledSignIn(error: unknown): boolean {
  * user closes the sheet. The shared callback page verifies the state against
  * the stored request before any exchange.
  */
-export async function authorizeInMobileSheet(url: string): Promise<URL> {
+export function authorizeInMobileSheet(url: string): Promise<URL> {
+  return openMobileSheetUntil(url, MOBILE_OAUTH_REDIRECT_URI);
+}
+
+/**
+ * Where the user center's account deletion page sends the browser when it is
+ * done (steadyllm_my DeleteAccountPage with ?return=app).
+ */
+export const MOBILE_ACCOUNT_DELETED_URI = "com.deeix.chat:/account/deleted";
+
+/**
+ * Open a user center page (account deletion) in the same system sheet and
+ * resolve once it sends the browser to MOBILE_ACCOUNT_DELETED_URI. Rejects with
+ * an AbortError when the user closes the sheet first.
+ */
+export function openAccountPageInMobileSheet(url: string): Promise<URL> {
+  return openMobileSheetUntil(url, MOBILE_ACCOUNT_DELETED_URI);
+}
+
+async function openMobileSheetUntil(url: string, expected: string): Promise<URL> {
   const handle = await loadAuthSession();
   if (!handle) {
     // Listen before opening, so a fast redirect cannot be missed.
-    const callback = waitForMobileOAuthCallback();
+    const callback = waitForMobileAppURL(expected);
     await openMobileBrowser(url);
     return callback;
   }
-  const callbackScheme = new URL(MOBILE_OAUTH_REDIRECT_URI).protocol.slice(0, -1);
+  const callbackScheme = new URL(expected).protocol.slice(0, -1);
   let result: { url: string };
   try {
     result = await handle.plugin.start({ url, callbackScheme });
   } catch (error) {
     if (isCancelledSignIn(error)) {
-      throw new DOMException("OAuth sign-in cancelled", "AbortError");
+      throw new DOMException("Sheet closed", "AbortError");
     }
     throw error;
   }
   const callback = new URL(result.url);
-  if (`${callback.protocol}${callback.pathname}` !== MOBILE_OAUTH_REDIRECT_URI) {
-    throw new Error("unexpected OAuth redirect");
+  if (`${callback.protocol}${callback.pathname}` !== expected) {
+    throw new Error("unexpected redirect from the sheet");
   }
   return callback;
 }
@@ -169,6 +188,10 @@ export async function authorizeInMobileSheet(url: string): Promise<URL> {
  * page verifies the state against the stored request before any exchange.
  */
 export function waitForMobileOAuthCallback(signal?: AbortSignal): Promise<URL> {
+  return waitForMobileAppURL(MOBILE_OAUTH_REDIRECT_URI, signal);
+}
+
+function waitForMobileAppURL(expected: string, signal?: AbortSignal): Promise<URL> {
   return new Promise((resolve, reject) => {
     let removeListener: (() => void) | null = null;
     let settled = false;
@@ -190,7 +213,7 @@ export function waitForMobileOAuthCallback(signal?: AbortSignal): Promise<URL> {
         } catch {
           return;
         }
-        if (`${callback.protocol}${callback.pathname}` !== MOBILE_OAUTH_REDIRECT_URI) {
+        if (`${callback.protocol}${callback.pathname}` !== expected) {
           return;
         }
         void closeMobileBrowser();

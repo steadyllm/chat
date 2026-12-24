@@ -146,7 +146,8 @@
       "deleting": "删除中",
       "bind": "绑定",
       "cancel": "取消",
-      "verify": "验证"
+      "verify": "验证",
+      "continueInUserCenter": "前往删除"
     },
     "identity": {
       "title": "绑定身份源",
@@ -185,7 +186,8 @@
         "twoFactor": "输入认证器验证码或恢复码后删除账号。",
         "email": "发送验证码到已验证邮箱，输入后删除账号。"
       },
-      "verificationUnavailable": "删除账号需要先验证身份。请先验证邮箱或启用两步验证。"
+      "verificationUnavailable": "删除账号需要先验证身份。请先验证邮箱或启用两步验证。",
+      "userCenterDescription": "你的账号属于 SteadyLLM 用户中心。删除会在用户中心完成：账号、聊天记录和个人信息都会删除，套餐和余额作废，无法恢复。"
     },
     "securityDialog": {
       "common": {
@@ -347,7 +349,8 @@
       "recoveryCodesRegenerated": "恢复码已重新生成",
       "regenerateRecoveryCodesFailed": "重新生成恢复码失败",
       "providerUnavailable": "该身份源暂不可绑定",
-      "bindIdentityFailed": "绑定身份源失败"
+      "bindIdentityFailed": "绑定身份源失败",
+      "accountDeleted": "账号已删除"
     }
   },
   "chatPage": {

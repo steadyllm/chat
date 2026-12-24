@@ -32,6 +32,7 @@ import { AccountActiveSessionsSection } from "./account-active-sessions";
 import { AccountIdentitiesSection } from "./account-identities";
 import { AccountOverviewSection } from "./account-overview";
 import { FeatureGate } from "@/shared/capabilities";
+import { useAppStore } from "@/shared/platform/use-app-store";
 
 export function SettingsAccount() {
   const t = useTranslations("settings.accountPage");
@@ -89,7 +90,11 @@ export function SettingsAccount() {
     handleLogoutSession,
     handleBindIdentity,
     handleDeleteIdentity,
+    userCenterDeletionURL,
+    handleDeleteAccountInUserCenter,
   } = useSettingsAccount();
+  // Account deletion is offered only in the iOS app (App Store guideline 5.1.1(v)).
+  const accountDeletionOffered = useAppStore() === "apple";
   const [twoFactorDialogOpen, setTwoFactorDialogOpen] = React.useState(false);
   const [twoFactorOpening, setTwoFactorOpening] = React.useState(false);
   const [deleteVerificationDialogOpen, setDeleteVerificationDialogOpen] = React.useState(false);
@@ -164,7 +169,7 @@ export function SettingsAccount() {
         onOpenTwoFactorDialog={handleOpenTwoFactor}
         onStartTwoFactorSetup={handleStartTwoFactor}
         onLogoutAll={() => void handleLogoutAll()}
-        onOpenDeleteDialog={() => setDeleteDialogOpen(true)}
+        onOpenDeleteDialog={accountDeletionOffered ? () => setDeleteDialogOpen(true) : null}
       />
 
       {identityProviders.length > 0 ? (
@@ -259,14 +264,24 @@ export function SettingsAccount() {
           <AlertDialogHeader>
             <AlertDialogTitle>{t("deleteDialog.title")}</AlertDialogTitle>
             <AlertDialogDescription>
-              {deleteVerificationAvailable ? t("deleteDialog.description") : t("deleteDialog.verificationUnavailable")}
+              {userCenterDeletionURL
+                ? t("deleteDialog.userCenterDescription")
+                : deleteVerificationAvailable
+                  ? t("deleteDialog.description")
+                  : t("deleteDialog.verificationUnavailable")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={deletingAccount}>{t("actions.cancel")}</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={beginDeleteAccountVerification} disabled={deletingAccount || !deleteVerificationAvailable}>
-              {deletingAccount ? <SpinnerLabel>{t("actions.deleting")}</SpinnerLabel> : t("actions.deleteAccount")}
-            </AlertDialogAction>
+            {userCenterDeletionURL ? (
+              <AlertDialogAction variant="destructive" onClick={() => void handleDeleteAccountInUserCenter()}>
+                {t("actions.continueInUserCenter")}
+              </AlertDialogAction>
+            ) : (
+              <AlertDialogAction variant="destructive" onClick={beginDeleteAccountVerification} disabled={deletingAccount || !deleteVerificationAvailable}>
+                {deletingAccount ? <SpinnerLabel>{t("actions.deleting")}</SpinnerLabel> : t("actions.deleteAccount")}
+              </AlertDialogAction>
+            )}
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

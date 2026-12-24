@@ -36,6 +36,9 @@ import { beginProviderAuthorization } from "@/shared/auth/provider-bridge";
 import { resolveAccessToken } from "@/shared/auth/resolve-access-token";
 import { clearSessionAndRedirectToLogin } from "@/shared/auth/session";
 import { useCapabilities } from "@/shared/capabilities";
+import { resolveUserMenuLink } from "@/shared/config/branding-links";
+import { useBranding } from "@/shared/config/branding-provider";
+import { USER_CENTER_IDENTITY_PROVIDER, openUserCenterAccountDeletion, userCenterAccountDeletionURL } from "@/shared/platform/account-deletion";
 
 type UseSettingsAccountResult = {
   viewer: UserDTO | null;
@@ -88,6 +91,9 @@ type UseSettingsAccountResult = {
   clearTwoFactorRecoveryCodes: () => void;
   handleLogoutAll: () => Promise<void>;
   handleDeleteAccount: (payload: { verificationMethod: SecurityVerificationMethod; code: string }) => Promise<void>;
+  /** Set when the account signs in through the user center, which then owns its deletion. */
+  userCenterDeletionURL: string | null;
+  handleDeleteAccountInUserCenter: () => Promise<void>;
   handleLogoutSession: (session: ActiveSessionDTO) => Promise<void>;
   handleBindIdentity: (provider: IdentityProviderDTO) => Promise<void>;
   handleDeleteIdentity: (identity: UserIdentityDTO) => Promise<void>;
@@ -450,6 +456,34 @@ export function useSettingsAccount(): UseSettingsAccountResult {
     }
   }, [deletingAccount, t, translateError]);
 
+  // An account that signs in through the user center (SteadyLLM) is that
+  // account's: deleting it there also deletes this Chat account.
+  const branding = useBranding();
+  const userCenterURL = resolveUserMenuLink(branding.userCenterURL, undefined);
+  const hasUserCenterIdentity = identities.some((identity) => identity.providerSlug === USER_CENTER_IDENTITY_PROVIDER);
+  const userCenterDeletionURL = React.useMemo(
+    () => (userCenterURL && hasUserCenterIdentity ? userCenterAccountDeletionURL(userCenterURL) : null),
+    [hasUserCenterIdentity, userCenterURL],
+  );
+
+  const handleDeleteAccountInUserCenter = React.useCallback(async () => {
+    if (!userCenterDeletionURL) {
+      return;
+    }
+    try {
+      await openUserCenterAccountDeletion(userCenterDeletionURL);
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") {
+        return;
+      }
+      toast.error(t("deleteAccountFailed"), { description: translateError(error, t("retryLater")) });
+      return;
+    }
+    setDeleteDialogOpen(false);
+    toast.success(t("accountDeleted"));
+    clearSessionAndRedirectToLogin();
+  }, [t, translateError, userCenterDeletionURL]);
+
   const handleLogoutSession = React.useCallback(
     async (session: ActiveSessionDTO) => {
       const targetSessionID = session.sessionID.trim();
@@ -610,6 +644,8 @@ export function useSettingsAccount(): UseSettingsAccountResult {
     viewer,
     sessions,
     identities,
+    userCenterDeletionURL,
+    handleDeleteAccountInUserCenter,
     identityProviders,
     twoFactorStatus,
     twoFactorSetup,

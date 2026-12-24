@@ -88,7 +88,8 @@ export function AccountOverviewSection({
   onOpenTwoFactorDialog: () => void;
   onStartTwoFactorSetup: () => void;
   onLogoutAll: () => void;
-  onOpenDeleteDialog: () => void;
+  /** Null hides the account deletion row. */
+  onOpenDeleteDialog: (() => void) | null;
 }) {
   const t = useTranslations("settings.accountPage");
 
@@ -166,19 +167,21 @@ export function AccountOverviewSection({
           }
         />
 
-        <ActionRow
-          title={t("deleteAccount")}
-          action={
-            <Button
-              type="button"
-              variant="destructive"
-              disabled={loading || deletingAccount}
-              onClick={onOpenDeleteDialog}
-            >
-              {deletingAccount ? <SpinnerLabel>{t("actions.deleting")}</SpinnerLabel> : t("actions.deleteAccount")}
-            </Button>
-          }
-        />
+        {onOpenDeleteDialog ? (
+          <ActionRow
+            title={t("deleteAccount")}
+            action={
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={loading || deletingAccount}
+                onClick={onOpenDeleteDialog}
+              >
+                {deletingAccount ? <SpinnerLabel>{t("actions.deleting")}</SpinnerLabel> : t("actions.deleteAccount")}
+              </Button>
+            }
+          />
+        ) : null}
       </FeatureGate>
 
       <ValueRow
