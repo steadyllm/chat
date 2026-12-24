@@ -32,6 +32,7 @@ import { AccountActiveSessionsSection } from "./account-active-sessions";
 import { AccountIdentitiesSection } from "./account-identities";
 import { AccountOverviewSection } from "./account-overview";
 import { FeatureGate } from "@/shared/capabilities";
+import { useAppStore } from "@/shared/platform/use-app-store";
 
 export function SettingsAccount() {
   const t = useTranslations("settings.accountPage");
@@ -91,8 +92,9 @@ export function SettingsAccount() {
     handleDeleteIdentity,
     userCenterDeletionURL,
     handleDeleteAccountInUserCenter,
-    canDeleteAccount,
   } = useSettingsAccount();
+  // Account deletion is offered only in the iOS app (App Store guideline 5.1.1(v)).
+  const accountDeletionOffered = useAppStore() === "apple";
   const [twoFactorDialogOpen, setTwoFactorDialogOpen] = React.useState(false);
   const [twoFactorOpening, setTwoFactorOpening] = React.useState(false);
   const [deleteVerificationDialogOpen, setDeleteVerificationDialogOpen] = React.useState(false);
@@ -167,8 +169,7 @@ export function SettingsAccount() {
         onOpenTwoFactorDialog={handleOpenTwoFactor}
         onStartTwoFactorSetup={handleStartTwoFactor}
         onLogoutAll={() => void handleLogoutAll()}
-        canDeleteAccount={canDeleteAccount}
-        onOpenDeleteDialog={() => setDeleteDialogOpen(true)}
+        onOpenDeleteDialog={accountDeletionOffered ? () => setDeleteDialogOpen(true) : null}
       />
 
       {identityProviders.length > 0 ? (

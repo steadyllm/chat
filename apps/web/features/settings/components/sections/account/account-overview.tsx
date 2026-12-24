@@ -69,7 +69,6 @@ export function AccountOverviewSection({
   onOpenTwoFactorDialog,
   onStartTwoFactorSetup,
   onLogoutAll,
-  canDeleteAccount,
   onOpenDeleteDialog,
 }: {
   viewer: UserDTO | null;
@@ -89,9 +88,8 @@ export function AccountOverviewSection({
   onOpenTwoFactorDialog: () => void;
   onStartTwoFactorSetup: () => void;
   onLogoutAll: () => void;
-  /** Only the iOS app offers account deletion. */
-  canDeleteAccount: boolean;
-  onOpenDeleteDialog: () => void;
+  /** Null hides the account deletion row. */
+  onOpenDeleteDialog: (() => void) | null;
 }) {
   const t = useTranslations("settings.accountPage");
 
@@ -169,7 +167,7 @@ export function AccountOverviewSection({
           }
         />
 
-        {canDeleteAccount ? (
+        {onOpenDeleteDialog ? (
           <ActionRow
             title={t("deleteAccount")}
             action={
