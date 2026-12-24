@@ -23,13 +23,15 @@ export const MOBILE_OAUTH_CLIENT_ID = "com.deeix.chat.native";
 
 export type MobileCredentials = { accessToken: string; sessionID: string };
 
-async function secureStorage() {
-  const { SecureStoragePlugin } = await import("capacitor-secure-storage-plugin");
-  return SecureStoragePlugin;
+// Resolve to the module, never to the plugin itself: a Capacitor plugin is a
+// proxy that answers every property, so a promise resolved with it calls its
+// `then`, which native platforms reject ("then() is not implemented").
+function secureStorageModule() {
+  return import("capacitor-secure-storage-plugin");
 }
 
 async function readRefreshToken(): Promise<string> {
-  const storage = await secureStorage();
+  const { SecureStoragePlugin: storage } = await secureStorageModule();
   try {
     const { value } = await storage.get({ key: REFRESH_TOKEN_KEY });
     return value ?? "";
@@ -48,13 +50,13 @@ let sessionGeneration = 0;
 export async function storeMobileSession(refreshToken: string): Promise<void> {
   if (!refreshToken) return;
   sessionGeneration += 1;
-  const storage = await secureStorage();
+  const { SecureStoragePlugin: storage } = await secureStorageModule();
   await storage.set({ key: REFRESH_TOKEN_KEY, value: refreshToken });
 }
 
 export async function clearMobileSession(): Promise<void> {
   sessionGeneration += 1;
-  const storage = await secureStorage();
+  const { SecureStoragePlugin: storage } = await secureStorageModule();
   try {
     await storage.remove({ key: REFRESH_TOKEN_KEY });
   } catch {
