@@ -5,5 +5,6 @@
   "allowInstall": "请在刚打开的设置里允许“安装未知应用”，返回后点“安装”",
   "install": "安装",
   "installerOpened": "请在系统安装界面确认更新到 {version}",
-  "failed": "更新失败：{message}"
+  "failed": "更新失败：{message}",
+  "retry": "重试"
 }

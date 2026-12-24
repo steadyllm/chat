@@ -45,9 +45,14 @@ export function useMobileAndroidUpdate(): void {
     let offered = 0;
     let downloaded = 0;
 
-    const fail = (error: unknown) => {
+    // The failure stays on screen, with the retry on the same toast.
+    const fail = (error: unknown, release: AndroidRelease) => {
       const reason = isRecord(error) && isString(error.message) ? error.message : undefined;
-      toast.error(tRef.current("failed", { message: resolveErrorMessageRef.current(error, reason) }), { id: TOAST_ID });
+      toast.error(tRef.current("failed", { message: resolveErrorMessageRef.current(error, reason) }), {
+        id: TOAST_ID,
+        duration: Infinity,
+        action: { label: tRef.current("retry"), onClick: () => void update(release) },
+      });
     };
 
     const offer = (release: AndroidRelease) => {
@@ -88,8 +93,7 @@ export function useMobileAndroidUpdate(): void {
         });
       } catch (error) {
         downloaded = 0;
-        fail(error);
-        offer(release);
+        fail(error, release);
       } finally {
         busy = false;
       }
