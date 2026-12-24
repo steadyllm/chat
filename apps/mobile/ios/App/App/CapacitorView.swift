@@ -14,6 +14,12 @@ final class SteadyBridgeViewController: CAPBridgeViewController {
     override func router() -> Router {
         NextExportRouter()
     }
+
+    override func capacitorDidLoad() {
+        super.capacitorDidLoad()
+        // App-local plugins are not discovered from packages; register them here.
+        bridge?.registerPluginInstance(AuthSessionPlugin())
+    }
 }
 
 /// Capacitor's default router answers every path without an extension with the
