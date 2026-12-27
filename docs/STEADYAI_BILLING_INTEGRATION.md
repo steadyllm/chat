@@ -26,6 +26,7 @@ curl --fail-with-body "$CHAT_BASE/api/v1/integration/plans" \
 | GET | /plans | 可售周期套餐、价格、额度策略、充值是否可用 |
 | PATCH | /prices/:id | 更新周期套餐的默认公开售价 |
 | GET | /users/resolve?provider=steadyllm&subject=10086 | 按已绑定 OAuth 身份解析 Chat userID |
+| POST | /users/delete | 用户在用户中心删除账号后，删除绑定的 Chat 账号 |
 | GET | /users/:id/billing | 指定用户计费概览、当前订阅和未来权益 |
 | POST | /subscriptions | 根据中心确认付款或后台授权的订单发放周期订阅（含续费及升级） |
 | POST | /topups | 已支付订单原子增量入账 |
@@ -54,6 +55,16 @@ provider 使用 Chat 后台实际 OAuth 身份源 slug；subject 使用该身份
 ```
 
 404 表示当前没有有效匹配的身份绑定；不可猜测目标 userID。停用用户会返回状态，发放新权益时只接受 active 用户。
+
+### 2.2.1 删除账号
+
+POST /users/delete
+
+```json
+{"provider":"steadyllm","subject":"10086"}
+```
+
+用户在用户中心删除自己的账号后调用。Chat 按身份绑定找到账号，删除账号及其对话、文件等用户数据，与用户在 Chat 设置里删除账号相同，但不再要求验证码（用户中心已验证）。不可恢复。没有绑定账号时返回 `{"deleted":false}`，删除成功返回 `{"deleted":true}`，可安全重试。超级管理员账号不会被删除，返回错误。
 
 ### 2.3 用户计费状态
 

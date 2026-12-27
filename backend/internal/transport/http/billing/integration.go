@@ -13,9 +13,12 @@ import (
 	"strings"
 	"time"
 
+	appauth "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/auth"
 	appbilling "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/billing"
 	domain "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/domain/billing"
+	domainknowledgebase "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/domain/knowledgebase"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/shared/response"
+	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/transport/http/middleware"
 	"github.com/gin-gonic/gin"
 )
 
@@ -25,6 +28,21 @@ type IntegrationHandler struct {
 	service   *appbilling.IntegrationService
 	tokenHash [sha256.Size]byte
 	settings  integrationBillingSettings
+	accounts  integrationAccountDeleter
+}
+
+// integrationAccountDeleter deletes a Chat account whose owner deleted it at the
+// identity provider (auth.Service.DeleteAccountForDeletedIdentity).
+type integrationAccountDeleter interface {
+	DeleteAccountForDeletedIdentity(ctx context.Context, userID uint, requestID string) error
+}
+
+// SetAccountDeleter enables POST /users/delete. The auth service is built after
+// this handler, so the composition root wires it in afterwards.
+func (h *IntegrationHandler) SetAccountDeleter(accounts integrationAccountDeleter) {
+	if h != nil {
+		h.accounts = accounts
+	}
 }
 
 type integrationBillingSettings interface {
@@ -69,6 +87,7 @@ func (h *IntegrationHandler) RegisterRoutes(group *gin.RouterGroup) {
 	group.GET("/plans", h.plans)
 	group.PATCH("/prices/:id", h.updateSubscriptionPrice)
 	group.GET("/users/resolve", h.resolveUser)
+	group.POST("/users/delete", h.deleteUser)
 	group.GET("/users/:id/billing", h.userBilling)
 	group.POST("/subscriptions", h.subscription)
 	group.POST("/subscriptions/expiry", h.subscriptionExpiry)
@@ -174,6 +193,52 @@ func (h *IntegrationHandler) resolveUser(c *gin.Context) {
 		return
 	}
 	response.Success(c, toIntegrationUser(user))
+}
+
+type integrationDeleteUserRequest struct {
+	Provider string `json:"provider"`
+	Subject  string `json:"subject"`
+}
+
+// deleteUser deletes the Chat account bound to an identity whose owner deleted
+// their account at the provider. Idempotent: an identity with no account
+// answers deleted=false.
+func (h *IntegrationHandler) deleteUser(c *gin.Context) {
+	if h.accounts == nil {
+		response.ErrorFrom(c, http.StatusNotFound, appbilling.ErrIntegrationNotFound)
+		return
+	}
+	var req integrationDeleteUserRequest
+	if !decodeIntegrationRequest(c, &req) {
+		return
+	}
+	if strings.TrimSpace(req.Provider) == "" || strings.TrimSpace(req.Subject) == "" {
+		response.ErrorFrom(c, http.StatusBadRequest, appbilling.ErrIntegrationInvalidInput)
+		return
+	}
+	user, err := h.service.ResolveUser(c.Request.Context(), req.Provider, req.Subject)
+	if errors.Is(err, appbilling.ErrIntegrationNotFound) {
+		response.Success(c, gin.H{"deleted": false})
+		return
+	}
+	if err != nil {
+		integrationError(c, err)
+		return
+	}
+	if err = h.accounts.DeleteAccountForDeletedIdentity(c.Request.Context(), user.UserID, middleware.MustRequestID(c)); err != nil {
+		// Permanent refusals answer like the self-service deletion does, so the
+		// caller stops retrying instead of treating them as server failures.
+		switch {
+		case errors.Is(err, appauth.ErrDeleteSuperAdminNotAllowed):
+			response.ErrorFrom(c, http.StatusForbidden, err)
+		case errors.Is(err, domainknowledgebase.ErrBuiltinFileOwnerDeleteBlocked):
+			response.ErrorWithCode(c, http.StatusConflict, "knowledge_base.owner_file_reference")
+		default:
+			integrationError(c, err)
+		}
+		return
+	}
+	response.Success(c, gin.H{"deleted": true})
 }
 
 func (h *IntegrationHandler) userBilling(c *gin.Context) {
