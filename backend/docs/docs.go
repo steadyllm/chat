@@ -17002,6 +17002,126 @@ const docTemplate = `{
                 ]
             }
         },
+        "/ops/error-logs": {
+            "get": {
+                "description": "供用户中心后台使用 OPS_LOG_TOKEN 只读查询失败请求；筛选参数与返回字段同管理员错误日志接口。传 after_id 时只返回 ID 更大的记录并按 ID 升序排列（忽略 sort），用于增量轮询；不要用时间做游标，created_at 是请求开始时间。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "ops"
+                ],
+                "summary": "运维凭据查询错误日志",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "页码（从 1 开始，默认 1）",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "每页数量（1-1000，默认 20）",
+                        "name": "page_size",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "增量游标：只返回 ID 大于该值的记录，按 ID 升序；0 表示从头开始",
+                        "name": "after_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "错误 ID（请求 ID），精确匹配",
+                        "name": "request_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "搜索关键词：错误 ID / 追踪 ID 精确匹配，路由、路径、错误码、原因模糊匹配",
+                        "name": "query",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "对外错误码",
+                        "name": "error_code",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "5xx",
+                            "stream"
+                        ],
+                        "type": "string",
+                        "description": "状态分类",
+                        "name": "status_class",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "用户ID",
+                        "name": "user_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "创建时间起点(RFC3339)",
+                        "name": "created_from",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "创建时间终点(RFC3339)",
+                        "name": "created_to",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "created_desc",
+                            "created_asc",
+                            "id_desc"
+                        ],
+                        "type": "string",
+                        "description": "排序方式；id_desc 配合 page_size=1 可取得当前最新 ID 作为初始游标",
+                        "name": "sort",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorLogListResponseDoc"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/AdminErrorDoc"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/AdminErrorDoc"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/AdminErrorDoc"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
         "/prompt-presets": {
             "get": {
                 "description": "返回管理员内置和当前用户自定义的已启用提示词，用于 slash 选择器",

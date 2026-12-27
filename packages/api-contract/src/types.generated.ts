@@ -11695,6 +11695,47 @@ export namespace Models {
   }
 }
 
+export namespace Ops {
+  /**
+   * @description 供用户中心后台使用 OPS_LOG_TOKEN 只读查询失败请求；筛选参数与返回字段同管理员错误日志接口。传 after_id 时只返回 ID 更大的记录并按 ID 升序排列（忽略 sort），用于增量轮询；不要用时间做游标，created_at 是请求开始时间。
+   * @tags ops
+   * @name ErrorLogsList
+   * @summary 运维凭据查询错误日志
+   * @request GET:/ops/error-logs
+   * @secure
+   */
+  export namespace ErrorLogsList {
+    export type RequestParams = {};
+    export type RequestQuery = {
+      /** 增量游标：只返回 ID 大于该值的记录，按 ID 升序；0 表示从头开始 */
+      after_id?: number;
+      /** 创建时间起点(RFC3339) */
+      created_from?: string;
+      /** 创建时间终点(RFC3339) */
+      created_to?: string;
+      /** 对外错误码 */
+      error_code?: string;
+      /** 页码（从 1 开始，默认 1） */
+      page?: number;
+      /** 每页数量（1-1000，默认 20） */
+      page_size?: number;
+      /** 搜索关键词：错误 ID / 追踪 ID 精确匹配，路由、路径、错误码、原因模糊匹配 */
+      query?: string;
+      /** 错误 ID（请求 ID），精确匹配 */
+      request_id?: string;
+      /** 排序方式；id_desc 配合 page_size=1 可取得当前最新 ID 作为初始游标 */
+      sort?: "created_desc" | "created_asc" | "id_desc";
+      /** 状态分类 */
+      status_class?: "5xx" | "stream";
+      /** 用户ID */
+      user_id?: number;
+    };
+    export type RequestBody = never;
+    export type RequestHeaders = {};
+    export type ResponseBody = ErrorLogListResponseDoc;
+  }
+}
+
 export namespace PromptPresets {
   /**
    * @description 返回管理员内置和当前用户自定义的已启用提示词，用于 slash 选择器

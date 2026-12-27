@@ -23131,6 +23131,86 @@ paths:
       summary: 查询可用模型目录
       tags:
       - llm
+  /ops/error-logs:
+    get:
+      description: 供用户中心后台使用 OPS_LOG_TOKEN 只读查询失败请求；筛选参数与返回字段同管理员错误日志接口。传 after_id
+        时只返回 ID 更大的记录并按 ID 升序排列（忽略 sort），用于增量轮询；不要用时间做游标，created_at 是请求开始时间。
+      parameters:
+      - description: 页码（从 1 开始，默认 1）
+        in: query
+        name: page
+        type: integer
+      - description: 每页数量（1-1000，默认 20）
+        in: query
+        name: page_size
+        type: integer
+      - description: 增量游标：只返回 ID 大于该值的记录，按 ID 升序；0 表示从头开始
+        in: query
+        name: after_id
+        type: integer
+      - description: 错误 ID（请求 ID），精确匹配
+        in: query
+        name: request_id
+        type: string
+      - description: 搜索关键词：错误 ID / 追踪 ID 精确匹配，路由、路径、错误码、原因模糊匹配
+        in: query
+        name: query
+        type: string
+      - description: 对外错误码
+        in: query
+        name: error_code
+        type: string
+      - description: 状态分类
+        enum:
+        - 5xx
+        - stream
+        in: query
+        name: status_class
+        type: string
+      - description: 用户ID
+        in: query
+        name: user_id
+        type: integer
+      - description: 创建时间起点(RFC3339)
+        in: query
+        name: created_from
+        type: string
+      - description: 创建时间终点(RFC3339)
+        in: query
+        name: created_to
+        type: string
+      - description: 排序方式；id_desc 配合 page_size=1 可取得当前最新 ID 作为初始游标
+        enum:
+        - created_desc
+        - created_asc
+        - id_desc
+        in: query
+        name: sort
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ErrorLogListResponseDoc'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/AdminErrorDoc'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/AdminErrorDoc'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/AdminErrorDoc'
+      security:
+      - BearerAuth: []
+      summary: 运维凭据查询错误日志
+      tags:
+      - ops
   /prompt-presets:
     get:
       consumes:

@@ -55,6 +55,7 @@ type ListFilter struct {
 	CreatedFrom *time.Time
 	CreatedTo   *time.Time
 	Sort        string
+	AfterID     *uint
 }
 
 // Service 封装错误日志的异步写入与查询。
@@ -107,6 +108,7 @@ func (s *Service) List(ctx context.Context, page int, pageSize int, filter ListF
 		CreatedFrom: filter.CreatedFrom,
 		CreatedTo:   filter.CreatedTo,
 		Sort:        strings.TrimSpace(filter.Sort),
+		AfterID:     filter.AfterID,
 	})
 }
 

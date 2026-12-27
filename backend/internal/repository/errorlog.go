@@ -17,6 +17,8 @@ type ErrorLogListFilter struct {
 	CreatedFrom *time.Time
 	CreatedTo   *time.Time
 	Sort        string
+	// AfterID 非空时只返回 ID 更大的记录并按 ID 升序排列，供增量轮询；此时忽略 Sort。0 表示从头开始。
+	AfterID *uint
 }
 
 // ErrorLogRepository 定义错误日志持久化能力。

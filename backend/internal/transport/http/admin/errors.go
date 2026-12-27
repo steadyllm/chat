@@ -9,4 +9,6 @@ var (
 	errInvalidModelID             = apperr.New("model.invalid_id", "invalid model id")
 	errInvalidPermissionGroupID   = apperr.New("permission_group.invalid_id", "invalid permission group id")
 	errInvalidUserID              = apperr.New("user.invalid_id", "invalid user id")
+	// 运维日志接口只供服务端调用，不进入前端文案。
+	errOpsUnauthorized = apperr.New("ops.unauthorized", "invalid ops credentials")
 )

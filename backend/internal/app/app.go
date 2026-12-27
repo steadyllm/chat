@@ -314,6 +314,13 @@ func NewAppWithOptions(opts Options) (*App, error) {
 		}
 	}
 	var billingIAP *billinghttp.IAPHandler
+	opsLogToken := ""
+	if !cfg.LocalMode {
+		opsLogToken = os.Getenv("OPS_LOG_TOKEN")
+		if opsLogToken != "" && (opsLogToken == cfg.JWTSecret || opsLogToken == cfg.DataEncryptionKey || opsLogToken == cfg.MCPUserContextSecret || opsLogToken == os.Getenv("BILLING_INTEGRATION_TOKEN")) {
+			return nil, errors.New("OPS_LOG_TOKEN must be independent of other credentials, including BILLING_INTEGRATION_TOKEN")
+		}
+	}
 	if !cfg.LocalMode {
 		billingIAP, err = newIAPHandler(cfg, billing.NewIntegrationService(billingService, billingRepo), billingService, log)
 		if err != nil {
@@ -517,6 +524,10 @@ func NewAppWithOptions(opts Options) (*App, error) {
 	adminHandler := adminhttp.NewHandler(adminService)
 	adminHandler.SetConversationExporter(conversationService)
 	adminModule := adminhttp.NewModule(adminHandler)
+	opsLog, err := adminhttp.NewOpsLogHandler(adminHandler, opsLogToken)
+	if err != nil {
+		return nil, err
+	}
 	contentModerationHandler.SetUserLabelResolver(adminService)
 	settingsHandler.SetUserLabelResolver(adminService)
 	userSettingsRepo := usersettingsrepo.NewRepo(db)
@@ -571,6 +582,7 @@ func NewAppWithOptions(opts Options) (*App, error) {
 		Billing:            billingModule,
 		BillingIntegration: billingIntegration,
 		BillingIAP:         billingIAP,
+		OpsLog:             opsLog,
 		Admin:              adminModule,
 		ContentModeration:  contentModerationModule,
 		Announcement:       announcementModule,

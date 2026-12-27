@@ -336,6 +336,11 @@ func (h *Handler) PatchUser(c *gin.Context) {
 // @Router /admin/error-logs [get]
 // ListErrorLogs 查询错误日志。
 func (h *Handler) ListErrorLogs(c *gin.Context) {
+	h.listErrorLogs(c, nil)
+}
+
+// listErrorLogs 是管理员接口与运维日志接口共用的查询实现；afterID 非空时按 ID 升序增量返回。
+func (h *Handler) listErrorLogs(c *gin.Context, afterID *uint) {
 	page, pageSize := pagination.Parse(c.Query("page"), c.Query("page_size"))
 	userID, ok := parseOptionalUintQuery(c, "user_id")
 	if !ok {
@@ -358,6 +363,7 @@ func (h *Handler) ListErrorLogs(c *gin.Context) {
 		CreatedFrom: createdFrom,
 		CreatedTo:   createdTo,
 		Sort:        c.Query("sort"),
+		AfterID:     afterID,
 	})
 	if err != nil {
 		response.InternalError(c, err)
