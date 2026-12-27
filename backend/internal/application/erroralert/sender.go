@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/infra/config"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/pkg/smtpmail"
@@ -22,7 +23,10 @@ import (
 )
 
 const (
-	webhookTimeout      = 10 * time.Second
+	webhookTimeout = 10 * time.Second
+	emailTimeout   = 20 * time.Second
+	// maxWeComTextBytes 留出余量，企业微信文本消息上限为 2048 字节。
+	maxWeComTextBytes   = 2000
 	maxWebhookRespBytes = 64 << 10
 	maxWebhookTextRunes = 3500
 )
@@ -30,7 +34,7 @@ const (
 type defaultSender struct{}
 
 // SendEmail 复用登录设置里的 SMTP 配置发送纯文本告警邮件。
-func (defaultSender) SendEmail(_ context.Context, cfg config.Config, recipients []string, subject string, body string) error {
+func (defaultSender) SendEmail(ctx context.Context, cfg config.Config, recipients []string, subject string, body string) error {
 	host := strings.TrimSpace(cfg.SMTPHost)
 	from := strings.TrimSpace(cfg.SMTPFrom)
 	if from == "" {
@@ -53,13 +57,19 @@ func (defaultSender) SendEmail(_ context.Context, cfg config.Config, recipients 
 	if username != "" || password != "" {
 		auth = smtp.PlainAuth("", username, password, host)
 	}
+	deadline := time.Now().Add(emailTimeout)
+	if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(deadline) {
+		deadline = ctxDeadline
+	}
 	return smtpmail.Send(smtpmail.Connection{
-		Addr: net.JoinHostPort(host, fmt.Sprintf("%d", cfg.SMTPPort)),
-		Host: host,
-		Port: cfg.SMTPPort,
-		Auth: auth,
-		From: parsedFrom.Address,
-		To:   to,
+		Addr:     net.JoinHostPort(host, fmt.Sprintf("%d", cfg.SMTPPort)),
+		Host:     host,
+		Port:     cfg.SMTPPort,
+		Auth:     auth,
+		From:     parsedFrom.Address,
+		To:       to,
+		Timeout:  webhookTimeout,
+		Deadline: deadline,
 	}, buildEmail(parsedFrom.String(), to, subject, body))
 }
 
@@ -129,7 +139,7 @@ func webhookPayload(target *url.URL, digest Digest, text string) (any, responseC
 	case host == "oapi.dingtalk.com":
 		return map[string]any{"msgtype": "text", "text": map[string]string{"content": text}}, checkCodeField("errcode", "errmsg")
 	case host == "qyapi.weixin.qq.com":
-		return map[string]any{"msgtype": "text", "text": map[string]string{"content": text}}, checkCodeField("errcode", "errmsg")
+		return map[string]any{"msgtype": "text", "text": map[string]string{"content": truncateBytes(text, maxWeComTextBytes)}}, checkCodeField("errcode", "errmsg")
 	case host == "api.telegram.org":
 		payload := map[string]any{"text": text, "disable_web_page_preview": true}
 		if chatID := target.Query().Get("chat_id"); chatID != "" {
@@ -197,4 +207,17 @@ func checkCodeField(codeField string, messageField string) responseCheck {
 		message, _ := decoded[messageField].(string)
 		return fmt.Errorf("webhook rejected the message: %s=%v %s", codeField, code, truncateRunes(message, 200))
 	}
+}
+
+// truncateBytes 按 UTF-8 字节数截断，不切开多字节字符。
+func truncateBytes(value string, limit int) string {
+	const ellipsis = "…"
+	if len(value) <= limit {
+		return value
+	}
+	cut := limit - len(ellipsis)
+	for cut > 0 && !utf8.RuneStart(value[cut]) {
+		cut--
+	}
+	return value[:cut] + ellipsis
 }

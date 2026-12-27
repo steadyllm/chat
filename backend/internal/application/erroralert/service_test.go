@@ -4,13 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	domainerrorlog "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/domain/errorlog"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/infra/config"
@@ -309,5 +312,53 @@ func TestBuildEmailEncodesSubjectAndUsesCRLF(t *testing.T) {
 	message := string(buildEmail("Chat <noreply@example.com>", []string{"ops@example.com"}, "[Chat] 错误告警：1 个错误", "line1\nline2"))
 	if !strings.Contains(message, "Subject: =?utf-8?q?") || !strings.Contains(message, "\r\n\r\nline1\r\nline2") {
 		t.Fatalf("unexpected email: %q", message)
+	}
+}
+
+func TestAlertWindowStartsWhenTheErrorIsObserved(t *testing.T) {
+	service, stub, now := newTestService(t, func(cfg *config.Config) { cfg.ErrorAlertThreshold = 2 })
+	// A long stream that started ten minutes ago fails now; its request time must not expire the window.
+	service.Observe(errorLog("req-1", 200, "chat.stream_failed", "/a", now.now.Add(-10*time.Minute)))
+	service.tick(context.Background())
+	now.Advance(20 * time.Second)
+	service.Observe(errorLog("req-2", 200, "chat.stream_failed", "/a", now.now.Add(-10*time.Minute)))
+	service.tick(context.Background())
+	if stub.count() != 1 || stub.messages[0].digest.Total != 2 {
+		t.Fatalf("expected both long-running failures in one alert, got %+v", stub.messages)
+	}
+}
+
+func TestWeComPayloadFitsTheByteLimit(t *testing.T) {
+	target, _ := url.Parse("https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=x")
+	payload, _ := webhookPayload(target, Digest{}, strings.Repeat("错误", 2000))
+	content := payload.(map[string]any)["text"].(map[string]string)["content"]
+	if len(content) > maxWeComTextBytes || !utf8.ValidString(content) {
+		t.Fatalf("WeCom content must be valid UTF-8 within %d bytes, got %d", maxWeComTextBytes, len(content))
+	}
+}
+
+func TestSendEmailGivesUpOnAStalledServer(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	go func() {
+		conn, acceptErr := listener.Accept()
+		if acceptErr != nil {
+			return
+		}
+		defer conn.Close()
+		time.Sleep(5 * time.Second) // accept but never greet
+	}()
+	host, port, _ := net.SplitHostPort(listener.Addr().String())
+	portNumber, _ := strconv.Atoi(port)
+	cfg := config.Config{SMTPHost: host, SMTPPort: portNumber, SMTPFrom: "alerts@example.com"}
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	err = defaultSender{}.SendEmail(ctx, cfg, []string{"ops@example.com"}, "subject", "body")
+	if err == nil || time.Since(started) > 3*time.Second {
+		t.Fatalf("expected a timeout soon after the context deadline, got %v after %s", err, time.Since(started))
 	}
 }

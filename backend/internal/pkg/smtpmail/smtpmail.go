@@ -22,6 +22,8 @@ type Connection struct {
 	From    string
 	To      []string
 	Timeout time.Duration
+	// Deadline 限定整个 SMTP 会话（握手、认证、投递）；为零时按 Timeout 的 6 倍计算。
+	Deadline time.Time
 }
 
 // Send 建立连接并投递一封已编码的邮件。
@@ -46,6 +48,14 @@ func Send(connection Connection, message []byte) error {
 		return err
 	}
 	defer conn.Close()
+	deadline := connection.Deadline
+	if deadline.IsZero() {
+		deadline = time.Now().Add(6 * timeout)
+	}
+	// 服务端接受连接后不再响应时，没有会话期限会让调用方永久阻塞。
+	if err = conn.SetDeadline(deadline); err != nil {
+		return err
+	}
 
 	client, err := smtp.NewClient(conn, connection.Host)
 	if err != nil {

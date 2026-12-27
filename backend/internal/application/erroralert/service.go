@@ -117,8 +117,9 @@ func (s *Service) Observe(item domainerrorlog.Log) {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// 窗口从观察到错误的时刻起算：CreatedAt 是请求开始时间，长请求失败时可能早于一个周期。
 	if s.total == 0 {
-		s.windowStart = occurredAt
+		s.windowStart = s.now()
 	}
 	s.total++
 	current, ok := s.groups[key]
