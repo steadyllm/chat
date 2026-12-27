@@ -10,7 +10,7 @@ import {
   stopOAuthLoopback,
   waitForOAuthCallback,
 } from "@/shared/platform/desktop-oauth";
-import { MOBILE_OAUTH_REDIRECT_URI, openMobileBrowser, waitForMobileOAuthCallback } from "@/shared/platform/mobile-shell";
+import { authorizeInMobileSheet, MOBILE_OAUTH_REDIRECT_URI } from "@/shared/platform/mobile-shell";
 
 export type ProviderAuthIntent = "login" | "register" | "bind";
 
@@ -78,6 +78,17 @@ export function clearProviderBridgeRequest(slug: string): void {
   window.sessionStorage.removeItem(providerBridgeStorageKey(slug));
 }
 
+/**
+ * Clear the stored request only while it is still this attempt's. A second tap
+ * on the same provider stores its own request and cancels the first sheet; the
+ * first attempt's cleanup must not delete the second one's verifier.
+ */
+function clearOwnProviderBridgeRequest(slug: string, clientState: string): void {
+  if (readProviderBridgeRequest(slug)?.state === clientState) {
+    clearProviderBridgeRequest(slug);
+  }
+}
+
 function base64URL(bytes: Uint8Array): string {
   let binary = "";
   bytes.forEach((byte) => {
@@ -110,7 +121,7 @@ export function createProviderClientState(): string {
  * settles for the page. In the desktop shell the provider opens in the system
  * browser, the shell waits on its loopback listener (RFC 8252), and the resolved
  * value is the in-app callback path the caller should route to. The mobile app
- * does the same with an in-app browser sheet and its custom-scheme redirect.
+ * does the same with the system sign-in sheet and its custom-scheme redirect.
  */
 export async function beginProviderAuthorization(
   input:
@@ -149,10 +160,8 @@ export async function beginProviderAuthorization(
       ? await startProviderBindBridge(input.slug, { ...startInput, accessToken: input.accessToken })
       : await startProviderAuthBridge(input.slug, { ...startInput, intent: input.intent });
     if (mobile) {
-      // Listen before opening, so a fast redirect cannot be missed.
-      const callback = waitForMobileOAuthCallback();
-      await openMobileBrowser(result.authorizationURL);
-      return `/auth/callback${(await callback).search}`;
+      const callback = await authorizeInMobileSheet(result.authorizationURL);
+      return `/auth/callback${callback.search}`;
     }
     if (!desktop) {
       // OAuth must use a full document navigation so the provider redirect can leave the app origin.
@@ -164,7 +173,7 @@ export async function beginProviderAuthorization(
     // The shared callback page verifies the state and exchanges the grant.
     return `/auth/callback${callback.search}`;
   } catch (error) {
-    clearProviderBridgeRequest(input.slug);
+    clearOwnProviderBridgeRequest(input.slug, clientState);
     if (desktop) {
       void stopOAuthLoopback();
     }

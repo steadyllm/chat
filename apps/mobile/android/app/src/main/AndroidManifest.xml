@@ -28,6 +28,13 @@
             </intent-filter>
         </activity>
 
+        <!-- Sign-in page for phones without a Custom Tabs browser (AuthSessionPlugin). -->
+        <activity
+            android:name=".AuthWebViewActivity"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|uiMode"
+            android:theme="@style/AppTheme.NoActionBar"
+            android:exported="false" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
