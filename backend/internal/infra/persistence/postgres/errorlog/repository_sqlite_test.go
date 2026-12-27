@@ -82,3 +82,43 @@ func TestErrorLogListFindsByRequestIDAndFilters(t *testing.T) {
 		t.Fatalf("user filter must be newest first: %#v", got)
 	}
 }
+
+func TestErrorLogListAfterIDOrdersByIDNotRequestTime(t *testing.T) {
+	repo := NewRepo(openErrorLogSQLiteTestDB(t))
+	ctx := context.Background()
+	base := time.Date(2026, 10, 9, 12, 0, 0, 0, time.UTC)
+	// 第三条是更早开始、更晚失败的长请求：created_at 最早，但 ID 最大。
+	ids := make([]uint, 0, 3)
+	for _, item := range []domainerrorlog.Log{
+		{RequestID: "req-1", StatusCode: 500, ErrorCode: "internal.error", CreatedAt: base},
+		{RequestID: "req-2", StatusCode: 502, ErrorCode: "upstream.unavailable", CreatedAt: base.Add(time.Minute)},
+		{RequestID: "req-3", StatusCode: 200, ErrorCode: "chat.stream_failed", CreatedAt: base.Add(-10 * time.Minute)},
+	} {
+		item := item
+		if err := repo.Create(ctx, &item); err != nil {
+			t.Fatalf("create %s: %v", item.RequestID, err)
+		}
+		ids = append(ids, item.ID)
+	}
+
+	items, total, err := repo.List(ctx, 0, 20, repository.ErrorLogListFilter{AfterID: &ids[0], Sort: "created_desc"})
+	if err != nil {
+		t.Fatalf("list after id: %v", err)
+	}
+	if total != 2 || len(items) != 2 || items[0].RequestID != "req-2" || items[1].RequestID != "req-3" {
+		t.Fatalf("expected req-2, req-3 in id order, got total=%d %#v", total, items)
+	}
+	items, _, err = repo.List(ctx, 0, 20, repository.ErrorLogListFilter{AfterID: &ids[2]})
+	if err != nil || len(items) != 0 {
+		t.Fatalf("expected nothing after the newest id, got %#v err=%v", items, err)
+	}
+	zero := uint(0)
+	items, _, err = repo.List(ctx, 0, 20, repository.ErrorLogListFilter{AfterID: &zero})
+	if err != nil || len(items) != 3 || items[0].RequestID != "req-1" {
+		t.Fatalf("after_id=0 must read everything in id order, got %#v err=%v", items, err)
+	}
+	items, _, err = repo.List(ctx, 0, 1, repository.ErrorLogListFilter{Sort: "id_desc"})
+	if err != nil || len(items) != 1 || items[0].ID != ids[2] {
+		t.Fatalf("id_desc must return the newest id first, got %#v err=%v", items, err)
+	}
+}

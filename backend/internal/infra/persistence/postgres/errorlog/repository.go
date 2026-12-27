@@ -69,13 +69,23 @@ func (r *Repo) List(ctx context.Context, offset int, limit int, filter repositor
 	if filter.CreatedTo != nil {
 		query = query.Where("created_at <= ?", *filter.CreatedTo)
 	}
+	if filter.AfterID != nil {
+		query = query.Where("id > ?", *filter.AfterID)
+	}
 
 	if err := query.Count(&total).Error; err != nil {
 		return nil, 0, dberror.Translate(err)
 	}
 	order := "created_at DESC, id DESC"
-	if strings.TrimSpace(filter.Sort) == "created_asc" {
+	switch {
+	case filter.AfterID != nil:
+		// 增量游标按 ID 排序：created_at 是请求开始时间，长请求的记录会晚于更早开始的请求写入。
+		order = "id ASC"
+	case strings.TrimSpace(filter.Sort) == "created_asc":
 		order = "created_at ASC, id ASC"
+	case strings.TrimSpace(filter.Sort) == "id_desc":
+		// 运维轮询首次启用时取当前最新 ID 作为游标起点，不补发历史。
+		order = "id DESC"
 	}
 	if err := query.Order(order).Offset(offset).Limit(limit).Find(&items).Error; err != nil {
 		return nil, 0, dberror.Translate(err)

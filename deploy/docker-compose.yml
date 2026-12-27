@@ -6,6 +6,7 @@ services:
     container_name: deeix-chat-app
     environment:
       BILLING_INTEGRATION_TOKEN: ${BILLING_INTEGRATION_TOKEN:-}
+      OPS_LOG_TOKEN: ${OPS_LOG_TOKEN:-}
       IAP_PRODUCTS: ${IAP_PRODUCTS:-}
       IAP_ACCOUNT_TOKEN_SECRET: ${IAP_ACCOUNT_TOKEN_SECRET:-}
       IAP_TEST_USER_IDS: ${IAP_TEST_USER_IDS:-}

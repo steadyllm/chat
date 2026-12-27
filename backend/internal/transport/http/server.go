@@ -63,7 +63,8 @@ type Modules struct {
 	Memory             *memoryhttp.Module
 	Billing            *billinghttp.Module
 	BillingIntegration *billinghttp.IntegrationHandler
-	BillingIAP         *billinghttp.IAPHandler // nil unless in-app purchases are configured (IAP_PRODUCTS)
+	BillingIAP         *billinghttp.IAPHandler  // nil unless in-app purchases are configured (IAP_PRODUCTS)
+	OpsLog             *adminhttp.OpsLogHandler // nil unless OPS_LOG_TOKEN is set
 	Admin              *adminhttp.Module
 	ContentModeration  *contentmoderationhttp.Module
 	Announcement       *announcementhttp.Module
@@ -215,6 +216,11 @@ func NewEngine(cfg *config.Runtime, log *zap.Logger, modules Modules, hc HealthC
 	if !snapshot.LocalMode && modules.BillingIntegration != nil {
 		integration := api.Group("/integration", middleware.PublicAuthRateLimit(limiter, cfg), gate.Require("billingGating"))
 		modules.BillingIntegration.RegisterRoutes(integration)
+	}
+	// Read-only error logs for the user-center back office, behind its own credential (OPS_LOG_TOKEN).
+	if !snapshot.LocalMode && modules.OpsLog != nil {
+		ops := api.Group("/ops", middleware.PublicAuthRateLimit(limiter, cfg))
+		modules.OpsLog.RegisterRoutes(ops)
 	}
 
 	authRequired := api.Group("")
