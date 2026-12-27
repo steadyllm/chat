@@ -579,5 +579,8 @@
     "invalidPurchase": "无法向商店核实这笔购买。",
     "unknownProduct": "服务器不出售这个商品。",
     "accountMismatch": "这笔购买属于另一个账号。"
+  },
+  "errorAlert": {
+    "noChannel": "至少配置一个告警邮箱或 Webhook。"
   }
 }

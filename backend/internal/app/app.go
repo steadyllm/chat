@@ -23,6 +23,7 @@ import (
 	appcontentmoderation "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/contentmoderation"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/conversation"
 	appembedding "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/embedding"
+	apperroralert "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/erroralert"
 	apperrorlog "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/errorlog"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/extraction"
 	appknowledgebase "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/knowledgebase"
@@ -255,6 +256,8 @@ func NewAppWithOptions(opts Options) (*App, error) {
 	logCleanupRepo := logcleanuprepo.NewRepo(db)
 	logCleanupService := applogcleanup.NewService(logCleanupRepo, auditService)
 	errorLogService := apperrorlog.NewService(errorlogrepo.NewRepo(db), log)
+	errorAlertService := apperroralert.NewService(runtimeCfg, log)
+	errorLogService.SetObserver(errorAlertService.Observe)
 
 	// 初始化 settings 模块：种子数据 + 动态配置覆盖
 	settingsRepo := settingsrepo.NewRepo(db)
@@ -516,6 +519,7 @@ func NewAppWithOptions(opts Options) (*App, error) {
 	adminService.SetPermissionGroupBillingPlanReferenceChecker(billingService)
 	adminHandler := adminhttp.NewHandler(adminService)
 	adminHandler.SetConversationExporter(conversationService)
+	adminHandler.SetErrorAlertTester(errorAlertService)
 	adminModule := adminhttp.NewModule(adminHandler)
 	contentModerationHandler.SetUserLabelResolver(adminService)
 	settingsHandler.SetUserLabelResolver(adminService)
@@ -607,6 +611,7 @@ func NewAppWithOptions(opts Options) (*App, error) {
 	contentModerationService.StartBackgroundWorkers(backgroundCtx)
 	channelService.StartModelIconAssetCleanup(backgroundCtx)
 	channelService.LoadModelCatalog(backgroundCtx)
+	background.Go(log, "error_alert", func() { errorAlertService.Run(backgroundCtx) })
 
 	// 配置了 DATA_ENCRYPTION_KEYS_PREVIOUS 时，把仍由旧主密钥加密的存量数据改用当前主密钥重新加密。
 	secretRotation := appsecretrotation.NewService(secretrotationrepo.NewRepo(db), keyring, log)

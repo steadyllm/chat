@@ -125,7 +125,7 @@ func changedConfigFields(cfg config.Config) []string {
 }
 
 func TestSettingRegistryDerivedViews(t *testing.T) {
-	for _, namespace := range []string{"auth", "billing", "chat", "storage", "file", "extract", "mcp", "circuit", "knowledgebase", "desktop"} {
+	for _, namespace := range []string{"auth", "billing", "chat", "storage", "file", "extract", "mcp", "circuit", "knowledgebase", "desktop", "alert"} {
 		if !IsValidNamespace(namespace) {
 			t.Fatalf("expected namespace %q to be valid", namespace)
 		}
@@ -134,6 +134,9 @@ func TestSettingRegistryDerivedViews(t *testing.T) {
 		t.Fatalf("content_moderation is managed by its own module and must not be a settings namespace")
 	}
 
+	if !IsSensitiveSetting("alert", "error_alert_webhook_url") {
+		t.Fatalf("the alert webhook URL carries a token and must be sensitive")
+	}
 	if !IsSensitiveSetting("auth", "smtp_password") || !IsSensitiveSetting(" file ", " embedding_key ") {
 		t.Fatalf("expected credential settings to be sensitive")
 	}
@@ -243,5 +246,18 @@ func TestNormalizeConfigFallsBackToDefaultDesktopDownloadURL(t *testing.T) {
 	runtimeSettings.normalizeConfig(&cfg)
 	if cfg.DesktopDownloadURL != "https://example.com/download" {
 		t.Fatalf("valid download url must be kept, got %q", cfg.DesktopDownloadURL)
+	}
+}
+
+func TestValidateEmailAddressList(t *testing.T) {
+	for _, value := range []string{"", "ops@example.com", "ops@example.com, oncall@example.com\nlead@example.org"} {
+		if err := validateEmailAddressList(value, "alert:error_alert_email_recipients"); err != nil {
+			t.Fatalf("expected %q to be valid, got %v", value, err)
+		}
+	}
+	for _, value := range []string{"not-an-email", "ops@example.com, Ops <ops@example.com>", "ops@example.com,bad@"} {
+		if err := validateEmailAddressList(value, "alert:error_alert_email_recipients"); err == nil {
+			t.Fatalf("expected %q to be rejected", value)
+		}
 	}
 }

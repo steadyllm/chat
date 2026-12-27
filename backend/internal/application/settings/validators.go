@@ -3,6 +3,7 @@ package settings
 import (
 	"encoding/json"
 	"fmt"
+	"net/mail"
 	"net/url"
 	"strconv"
 	"strings"
@@ -196,6 +197,24 @@ func validateEmailDomainList(value string, key string) error {
 		domain = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(domain)), "@")
 		if strings.Contains(domain, "@") || strings.Contains(domain, "://") || !strings.Contains(domain, ".") {
 			return settingRule("domain", "")
+		}
+	}
+	return nil
+}
+
+// validateEmailAddressList 校验逗号分隔的邮箱地址列表，最多 20 个。
+func validateEmailAddressList(value string, key string) error {
+	if len([]rune(value)) > 1024 {
+		return settingRule("max_length", "1024")
+	}
+	items := splitList(value)
+	if len(items) > 20 {
+		return settingRule("max_items", "20")
+	}
+	for _, item := range items {
+		address, err := mail.ParseAddress(strings.TrimSpace(item))
+		if err != nil || address.Name != "" || address.Address != strings.TrimSpace(item) {
+			return settingRule("email", "")
 		}
 	}
 	return nil

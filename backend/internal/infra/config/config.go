@@ -460,6 +460,12 @@ type Config struct {
 	SMTPUsername                 string
 	SMTPPassword                 string
 	SMTPFrom                     string
+	ErrorAlertEnabled            bool
+	ErrorAlertIntervalMinutes    int
+	ErrorAlertThreshold          int
+	ErrorAlertEmailRecipients    string
+	ErrorAlertWebhookURL         string
+	ErrorAlertIgnoredErrorCodes  string
 	TurnstileSiteverifyURL       string
 	OTelEnabled                  *bool
 	OTelExporterOTLPEndpoint     string
@@ -716,6 +722,8 @@ func Load() Config {
 		SMTPUsername:                 "",
 		SMTPPassword:                 "",
 		SMTPFrom:                     "",
+		ErrorAlertIntervalMinutes:    5,
+		ErrorAlertThreshold:          1,
 		TurnstileSiteverifyURL:       envOr("TURNSTILE_SITEVERIFY_URL", yc.Security.TurnstileSiteverifyURL, DefaultTurnstileSiteverifyURL),
 		OTelEnabled:                  envOrBoolOptional("OTEL_ENABLED", yc.Observability.Tracing.Enabled),
 		OTelExporterOTLPEndpoint:     envOr("OTEL_EXPORTER_OTLP_ENDPOINT", yc.Observability.Tracing.Endpoint, ""),

@@ -3790,6 +3790,21 @@ definitions:
     - data
     - errorMsg
     type: object
+  ErrorAlertChannelResult:
+    properties:
+      channel:
+        enum:
+        - email
+        - webhook
+        type: string
+      error:
+        type: string
+      ok:
+        type: boolean
+    required:
+    - channel
+    - ok
+    type: object
   ErrorLogListResponseDoc:
     properties:
       data:
@@ -9960,6 +9975,25 @@ definitions:
     - blockID
     - messageIndex
     type: object
+  TestErrorAlertResponse:
+    properties:
+      channels:
+        items:
+          $ref: '#/definitions/ErrorAlertChannelResult'
+        type: array
+    required:
+    - channels
+    type: object
+  TestErrorAlertResponseDoc:
+    properties:
+      data:
+        $ref: '#/definitions/TestErrorAlertResponse'
+      errorMsg:
+        type: string
+    required:
+    - data
+    - errorMsg
+    type: object
   ToolListResponse:
     properties:
       results:
@@ -15979,6 +16013,29 @@ paths:
       security:
       - BearerAuth: []
       summary: 管理员清理日志
+      tags:
+      - admin
+  /admin/logs/error-alert/test:
+    post:
+      description: 用当前保存的错误告警设置向每个已配置渠道（邮件、Webhook）发送一条测试消息，并返回各渠道结果
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/TestErrorAlertResponseDoc'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/AdminErrorDoc'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/AdminErrorDoc'
+      security:
+      - BearerAuth: []
+      summary: 管理员发送测试告警
       tags:
       - admin
   /admin/mcp/servers:

@@ -14,6 +14,7 @@ import (
 	auditapp "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/audit"
 	appbilling "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/billing"
 	appconversation "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/conversation"
+	apperroralert "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/erroralert"
 	apperrorlog "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/errorlog"
 	applogcleanup "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/logcleanup"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/user"
@@ -44,11 +45,21 @@ type conversationExportManifest struct {
 type Handler struct {
 	service            *appadmin.Service
 	conversationExport conversationExporter
+	errorAlert         errorAlertTester
+}
+
+type errorAlertTester interface {
+	SendTest(ctx context.Context) ([]apperroralert.ChannelResult, error)
 }
 
 // NewHandler 创建处理器。
 func NewHandler(service *appadmin.Service) *Handler {
 	return &Handler{service: service}
+}
+
+// SetErrorAlertTester 注入错误告警的测试发送能力。
+func (h *Handler) SetErrorAlertTester(tester errorAlertTester) {
+	h.errorAlert = tester
 }
 
 // SetConversationExporter 注入会话导出能力。
@@ -484,6 +495,38 @@ func (h *Handler) CleanupLogs(c *gin.Context) {
 		Before:       result.Before,
 		DeletedCount: result.DeletedCount,
 	})
+}
+
+// TestErrorAlert godoc
+// @Summary 管理员发送测试告警
+// @Description 用当前保存的错误告警设置向每个已配置渠道（邮件、Webhook）发送一条测试消息，并返回各渠道结果
+// @Tags admin
+// @Produce json
+// @Security BearerAuth
+// @Success 200 {object} TestErrorAlertResponseDoc
+// @Failure 400 {object} ErrorDoc
+// @Failure 500 {object} ErrorDoc
+// @Router /admin/logs/error-alert/test [post]
+// TestErrorAlert 发送一条测试告警。
+func (h *Handler) TestErrorAlert(c *gin.Context) {
+	if h.errorAlert == nil {
+		response.InternalError(c, errors.New("error alert service is not configured"))
+		return
+	}
+	results, err := h.errorAlert.SendTest(c.Request.Context())
+	if err != nil {
+		if errors.Is(err, apperroralert.ErrNoChannel) {
+			response.ErrorFrom(c, http.StatusBadRequest, err)
+			return
+		}
+		response.InternalError(c, err)
+		return
+	}
+	channels := make([]ErrorAlertChannelResult, 0, len(results))
+	for _, item := range results {
+		channels = append(channels, ErrorAlertChannelResult{Channel: item.Channel, OK: item.OK, Error: item.Error})
+	}
+	response.Success(c, TestErrorAlertResponse{Channels: channels})
 }
 
 // ListUsageLogs godoc

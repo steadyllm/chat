@@ -392,6 +392,19 @@ var settingSpecs = []settingSpec{
 	{Namespace: "mcp", Key: "mcp_tool_prompt", ValueType: "string", Default: "", Description: "MCP Tool 调用提示词；空串使用内置默认值",
 		Validate: maxLength(20000), Apply: applyField(func(c *config.Config) *string { return &c.MCPToolPrompt }, rawText)},
 
+	// 错误告警配置：错误日志按周期汇总，达到阈值时发邮件或推送 Webhook。
+	{Namespace: "alert", Key: "error_alert_enabled", ValueType: "bool", Default: "false", Description: "是否启用错误日志告警",
+		Validate: boolValue(), Apply: applyField(func(c *config.Config) *bool { return &c.ErrorAlertEnabled }, toBool)},
+	{Namespace: "alert", Key: "error_alert_interval_minutes", ValueType: "int", Default: "5", Description: "告警汇总周期(分钟)，每个周期最多发送一次",
+		Validate: intRange(1, 1440), Apply: applyField(func(c *config.Config) *int { return &c.ErrorAlertIntervalMinutes }, toInt)},
+	{Namespace: "alert", Key: "error_alert_threshold", ValueType: "int", Default: "1", Description: "一个周期内错误数达到该值才告警",
+		Validate: intRange(1, 100000), Apply: applyField(func(c *config.Config) *int { return &c.ErrorAlertThreshold }, toInt)},
+	{Namespace: "alert", Key: "error_alert_email_recipients", ValueType: "string", Default: "", Description: "告警邮件收件人，多个用逗号分隔；使用登录设置中的 SMTP 发送",
+		Validate: validateEmailAddressList, Apply: applyField(func(c *config.Config) *string { return &c.ErrorAlertEmailRecipients }, trimmedText)},
+	{Namespace: "alert", Key: "error_alert_webhook_url", ValueType: "string", Default: "", Description: "告警 Webhook 地址，支持飞书、钉钉、企业微信、Telegram、Slack、Discord 及通用 JSON", Sensitive: true,
+		Validate: allOf(maxLength(1024), optionalTrustedHTTPURL()), Apply: applyField(func(c *config.Config) *string { return &c.ErrorAlertWebhookURL }, trimmedText)},
+	{Namespace: "alert", Key: "error_alert_ignored_error_codes", ValueType: "string", Default: "", Description: "不告警的错误码，多个用逗号分隔",
+		Validate: maxLength(2048), Apply: applyField(func(c *config.Config) *string { return &c.ErrorAlertIgnoredErrorCodes }, trimmedText)},
 	// 熔断配置：由渠道模块在运行时按 namespace 读取，不进入 config.Config。
 	{Namespace: "circuit", Key: "channel_failure_threshold", ValueType: "int", Default: "3", Description: "熔断触发次数",
 		Validate: integerValue()},
