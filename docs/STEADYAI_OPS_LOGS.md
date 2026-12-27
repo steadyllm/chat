@@ -19,7 +19,7 @@ curl --fail-with-body "$CHAT_BASE/api/v1/ops/error-logs?page_size=20" \
 
 ## 2. GET /error-logs
 
-查询参数与管理员接口 `GET /api/v1/admin/error-logs` 相同：`page`、`page_size`（1-1000）、`request_id`、`query`、`error_code`、`status_class`（`5xx` / `stream`）、`user_id`、`created_from` / `created_to`（RFC3339）、`sort`（`created_desc` / `created_asc` / `id_desc`）。返回字段也与管理员接口相同（`id`、`requestId`、`traceId`、用户标签、`method`、`route`、`path`、`statusCode`、`errorCode`、`cause`、`detail`、`latencyMs`、`clientIp`、`userAgent`、`createdAt`）。`cause`、`detail` 是原始诊断文本，调用方必须按纯文本显示。
+查询参数与管理员接口 `GET /api/v1/admin/error-logs` 相同：`page`、`page_size`（1-1000）、`request_id`、`query`、`error_code`、`status_class`（`5xx` / `stream`）、`user_id`、`created_from` / `created_to`（RFC3339）、`sort`（`created_desc` / `created_asc` / `id_desc`）。返回 `data.total` 与 `data.results`，每条字段与管理员接口相同（`id`、`requestID`、`traceID`、`userID`、`userUsername`、`userDisplayName`、`userLabel`、`method`、`route`、`path`、`statusCode`、`errorCode`、`cause`、`detail`、`latencyMS`、`clientIP`、`userAgent`、`createdAt`）。`cause`、`detail` 是原始诊断文本，调用方必须按纯文本显示。
 
 增量轮询：
 
