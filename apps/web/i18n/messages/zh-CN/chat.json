@@ -479,6 +479,8 @@
       "rateNote": "倍率说明",
       "cacheNote": "缓存说明",
       "total": "总计",
+      "beforeCap": "按用量计价",
+      "quotaReduction": "超出额度未收取",
       "freeModelNoBilling": "免费模型，不计费",
       "perCall": "每次",
       "perSecond": "每秒",

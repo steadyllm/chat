@@ -63,10 +63,10 @@
     "description": "说明",
     "price": "价格",
     "interval": "周期",
-    "periodCredit": "周期用量额度",
+    "periodCredit": "月额度 (USD)",
     "quota": {
       "title": "多周期额度限制",
-      "hint": "额度以 USD 计；0 表示关闭对应的周或小时限制。所有启用的限制同时生效，充值余额不可绕过。",
+      "hint": "额度单位为美元。周或小时额度设为 0 时，关闭对应限制。月额度设为 0 时，禁止收费请求。",
       "weekly": "周额度 (USD)",
       "weekMode": "周窗口模式",
       "calendar": "自然周（周一重置）",
@@ -76,7 +76,7 @@
       "hourMode": "小时窗口模式",
       "rollingHours": "滚动 X 小时",
       "firstUse": "首次使用开始计时",
-      "monthlyHard": "月度额度耗尽后禁止使用充值余额"
+      "monthlyHard": "任一额度用尽后暂停收费请求。订阅用量不会扣除钱包余额。"
     },
     "permissionGroup": "权限组",
     "permissionGroupDescription": "订阅此套餐的用户自动获得该权限组的模型访问权限。",

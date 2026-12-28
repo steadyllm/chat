@@ -7,9 +7,8 @@ import (
 	"time"
 )
 
-// QuotaPolicy contains additional hard admission limits for a subscription.
-// Zero weekly/hourly limits disable those windows. MonthlyHardLimit disables
-// the legacy paid-balance fallback for the monthly credit.
+// All subscriptions have a monthly ceiling. Zero weekly/hourly limits
+// disable the respective windows. Keep MonthlyHardLimit for legacy clients.
 type QuotaPolicy struct {
 	WeeklyLimitNanousd int64
 	WeeklyWindowMode   string
@@ -20,6 +19,7 @@ type QuotaPolicy struct {
 }
 
 func (p QuotaPolicy) Normalize() (QuotaPolicy, error) {
+	p.MonthlyHardLimit = true
 	if p.WeeklyLimitNanousd < 0 || p.HourlyLimitNanousd < 0 {
 		return QuotaPolicy{}, errors.New("negative quota")
 	}
@@ -40,17 +40,10 @@ func (p QuotaPolicy) Normalize() (QuotaPolicy, error) {
 	return p, nil
 }
 
-func (p QuotaPolicy) Enabled() bool {
-	return p.MonthlyHardLimit || p.WeeklyLimitNanousd > 0 || p.HourlyLimitNanousd > 0
-}
-
 func (p QuotaPolicy) Encode() (string, error) {
 	p, err := p.Normalize()
 	if err != nil {
 		return "", err
-	}
-	if !p.Enabled() {
-		return "", nil
 	}
 	raw, err := json.Marshal(p)
 	return string(raw), err

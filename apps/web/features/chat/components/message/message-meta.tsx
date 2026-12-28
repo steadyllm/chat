@@ -626,6 +626,8 @@ type BillingMetaLabels = {
   rateNote: string;
   cacheNote: string;
   total: string;
+  beforeCap: string;
+  quotaReduction: string;
   freeModelNoBilling: string;
   perCall: string;
   perSecond: string;
@@ -657,6 +659,8 @@ function useBillingMetaLabels(): BillingMetaLabels {
       rateNote: t("rateNote"),
       cacheNote: t("cacheNote"),
       total: t("total"),
+      beforeCap: t("beforeCap"),
+      quotaReduction: t("quotaReduction"),
       freeModelNoBilling: t("freeModelNoBilling"),
       perCall: t("perCall"),
       perSecond: t("perSecond"),
@@ -754,6 +758,16 @@ function billingTooltipLines(item: ChatMetaMessage, labels: BillingMetaLabels, b
     return [];
   }
   const snapshot = parseBillingSnapshot(cost.pricingSnapshotJSON);
+  const reduction = readBillingNumber(snapshot, "period_capped_nanousd");
+  if (reduction > 0) {
+    const format = (amount: number) => formatTooltipBillingCost(nanousdToUSD(amount), billingDisplay);
+    return [
+      { type: "row", left: labels.beforeCap, right: format(cost.billedNanousd + reduction) },
+      { type: "row", left: labels.quotaReduction, right: "−" + format(reduction) },
+      { type: "divider" },
+      formatTotalLine(format(cost.billedNanousd), labels),
+    ];
+  }
   const pricingMode = snapshot.pricing_mode === "call" || snapshot.pricing_mode === "duration" || snapshot.pricing_mode === "tiered" ? snapshot.pricing_mode : "token";
   const serviceEntries = billingServiceItemEntries(snapshot);
   const serviceLines = billingServiceItemLines(serviceEntries, labels, billingDisplay);

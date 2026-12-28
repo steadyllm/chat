@@ -39,4 +39,4 @@ pg_ctl -D "$data" -w -t 20 -l "$root/postgres.log" \
 export DEEIX_TEST_DATABASE_DSN="host=$socket port=55439 user=steady_billing_test dbname=postgres sslmode=disable"
 psql "$DEEIX_TEST_DATABASE_DSN" -X -v ON_ERROR_STOP=1 -Atc "SELECT current_setting('listen_addresses') = '' AND current_user = 'steady_billing_test' AND current_database() = 'postgres'" | grep -qx t
 echo "Isolated PostgreSQL fixture ready (private Unix socket, no TCP)."
-go test -p 1 -v -count=1 -timeout=90s -run '^TestExternalBillingPostgresConcurrency$' ./internal/infra/persistence/postgres/billing
+go test -p 1 -v -count=1 -timeout=90s -run '^Test(ExternalBillingPostgresConcurrency|ReserveUsageBalanceSerializesConcurrentPostgresRequests|QuotaWindowsSerializeConcurrentPostgresRequests)$' ./internal/infra/persistence/postgres/billing

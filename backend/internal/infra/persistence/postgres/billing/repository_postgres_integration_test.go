@@ -105,6 +105,26 @@ func TestQuotaWindowsSerializeConcurrentPostgresRequests(t *testing.T) {
 	if err := db.AutoMigrate(&models.BillingAccount{}, &models.UsageLedger{}, &models.BalanceTransaction{}, &models.UsageReservation{}); err != nil {
 		t.Fatal(err)
 	}
+	for _, tc := range []struct {
+		name                       string
+		month, week, hours, budget int64
+		free                       bool
+	}{
+		{"Free", 1, 1, 1, 1, true},
+		{"Basic", 50, 18, 2, 2, false},
+		{"Plus", 100, 25, 4, 4, false},
+		{"Pro", 200, 50, 8, 8, false},
+		{"paid monthly only", 2, 0, 0, 2, false},
+		{"paid weekly", 50, 1, 0, 1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const usd = 1_000_000_000
+			testPeriodPostgresConcurrency(t, db, tc.free, tc.month*usd, tc.budget*usd, domainbilling.QuotaPolicy{
+				WeeklyLimitNanousd: tc.week * usd, HourlyLimitNanousd: tc.hours * usd,
+				HourlyWindowMode: "rolling", WindowHours: 5,
+			})
+		})
+	}
 	repo := NewRepo(db)
 	ctx := context.Background()
 	for _, tc := range []struct {
@@ -172,18 +192,18 @@ func TestQuotaWindowsSerializeConcurrentPostgresRequests(t *testing.T) {
 			if len(admitted) != 2 || rejected != 2 {
 				t.Fatalf("expected 2 reservations and 2 quota rejections; got %d/%d", len(admitted), rejected)
 			}
-			if err := repo.RaiseUsageBalanceReservation(ctx, userID, admitted[0].RefNo, 61); !errors.Is(err, repository.ErrQuotaExceeded) {
+			if _, err := repo.RaiseUsageBalanceReservation(ctx, userID, admitted[0].RefNo, 61, 61); !errors.Is(err, repository.ErrQuotaExceeded) {
 				t.Fatalf("expected quota rejection on raise; got %v", err)
 			}
 			if err := repo.ReleaseUsageBalanceReservation(ctx, userID, admitted[1].RefNo); err != nil {
 				t.Fatal(err)
 			}
-			if err := repo.RaiseUsageBalanceReservation(ctx, userID, admitted[0].RefNo, 70); err != nil {
+			if _, err := repo.RaiseUsageBalanceReservation(ctx, userID, admitted[0].RefNo, 70, 70); err != nil {
 				t.Fatal(err)
 			}
 			billingAt := time.Now().UTC().Truncate(time.Microsecond)
 			ledger := &domainbilling.UsageLedger{UserID: userID, RefNo: admitted[0].RefNo, BillingAt: billingAt, UsageDate: billingAt, BilledNanousd: 70}
-			if err := repo.AddPeriodUsageAndSettleOverage(ctx, ledger, periodStart, periodEnd, 1000, admitted[0]); err != nil {
+			if err := repo.SettlePeriodUsage(ctx, ledger, periodStart, periodEnd, 1000, admitted[0], domainbilling.QuotaPolicy{}); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := repo.ReserveUsageBalance(ctx, request("quota-too-large", 31)); !errors.Is(err, repository.ErrQuotaExceeded) {
@@ -216,5 +236,102 @@ func TestQuotaWindowsSerializeConcurrentPostgresRequests(t *testing.T) {
 				t.Fatalf("wallet changed: %+v %v", account, err)
 			}
 		})
+	}
+}
+
+func testPeriodPostgresConcurrency(t *testing.T, db *gorm.DB, free bool, monthly, budget int64, policy domainbilling.QuotaPolicy) {
+	repo := NewRepo(db)
+	ctx := t.Context()
+	id := uint(time.Now().UnixNano()%1_000_000_000) + 1
+	if err := db.Create(&models.BillingAccount{UserID: id, BalanceNanousd: 10000}).Error; err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		for _, table := range []any{&models.UsageReservation{}, &models.UsageLedger{}, &models.BalanceTransaction{}, &models.BillingAccount{}} {
+			if err := db.Unscoped().Where("user_id = ?", id).Delete(table).Error; err != nil {
+				t.Error(err)
+			}
+		}
+	}()
+	raw, err := policy.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	start, end := now.Add(-time.Hour), now.Add(time.Hour)
+	req := domainbilling.UsageBalanceReservationRequest{UserID: id, FreePlan: free, Mode: "period", RequestedNanousd: 10_000_000, PeriodStartAt: &start, PeriodEndAt: &end, PeriodCreditNanousd: monthly, QuotaPolicyJSON: raw}
+	type outcome struct {
+		r   *domainbilling.UsageBalanceReservation
+		err error
+	}
+	results := make(chan outcome, 8)
+	gate := make(chan struct{})
+	for i := range cap(results) {
+		go func(in domainbilling.UsageBalanceReservationRequest) {
+			<-gate
+			in.RefNo = fmt.Sprintf("period-%d", i)
+			r, err := repo.ReserveUsageBalance(ctx, in)
+			results <- outcome{r, err}
+		}(req)
+	}
+	close(gate)
+	want := domainbilling.UsageReservationMaxActivePerUser
+	if free {
+		want = 1
+	}
+	var admitted []*domainbilling.UsageBalanceReservation
+	for range cap(results) {
+		x := <-results
+		if x.err == nil {
+			admitted = append(admitted, x.r)
+		} else if !errors.Is(x.err, repository.ErrUsageReservationLimitExceeded) {
+			t.Errorf("unexpected admission error: %v", x.err)
+		}
+	}
+	if len(admitted) != want {
+		t.Fatalf("admitted %d requests, want %d", len(admitted), want)
+	}
+	share := budget / int64(want)
+	for _, r := range admitted {
+		if r.BalanceNanousd != 0 || r.PeriodCreditNanousd != share {
+			t.Fatalf("unexpected hold: %+v", r)
+		}
+		if _, err := repo.RaiseUsageBalanceReservation(ctx, id, r.RefNo, share+1, share+1); !errors.Is(err, repository.ErrQuotaExceeded) {
+			t.Fatalf("raise consumed another reservation: %v", err)
+		}
+	}
+	// All calls complete above budget at the same time and then retry
+	// settlement with their original uncapped quote.
+	gate = make(chan struct{})
+	var wg sync.WaitGroup
+	for _, r := range admitted {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-gate
+			for range 2 {
+				ledger := &domainbilling.UsageLedger{UserID: id, RefNo: r.RefNo, BillingAt: r.CreatedAt, UsageDate: now, BilledNanousd: 6_416_056_800}
+				if err := repo.SettlePeriodUsage(ctx, ledger, start, end, monthly, r, domainbilling.QuotaPolicy{}); err != nil {
+					t.Error(err)
+					return
+				}
+				if ledger.BilledNanousd != share || ledger.BalanceAfterNanousd == nil || *ledger.BalanceAfterNanousd != 10000 {
+					t.Errorf("unexpected settlement: %+v", ledger)
+				}
+			}
+		}()
+	}
+	close(gate)
+	wg.Wait()
+	if total, err := repo.SumBillableNanousd(ctx, id, start, end); err != nil || total != budget {
+		t.Fatalf("billed %d, want %d, err=%v", total, budget, err)
+	}
+	var walletEntries int64
+	if err := db.Model(&models.BalanceTransaction{}).Where("user_id = ?", id).Count(&walletEntries).Error; err != nil || walletEntries != 0 {
+		t.Fatalf("wallet entries %d, err=%v", walletEntries, err)
+	}
+	req.RefNo = "post-settlement"
+	if _, err := repo.ReserveUsageBalance(ctx, req); !errors.Is(err, repository.ErrQuotaExceeded) {
+		t.Fatalf("window not enforced: %v", err)
 	}
 }

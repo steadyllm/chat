@@ -152,7 +152,7 @@ func TestEstimateUsageNanousdFollowsPricingMode(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			service := NewService(&billingRepositoryStub{mode: "usage", pricing: tc.pricing})
 
-			got, err := service.EstimateUsageNanousd(context.Background(), 1, tc.input)
+			got, _, err := service.EstimateUsageAndOutputRate(context.Background(), 1, tc.input)
 			if err != nil {
 				t.Fatalf("EstimateUsageNanousd() error = %v", err)
 			}
@@ -225,6 +225,66 @@ func TestEnsureUsageAuthorizationBudgetMapsRepositoryErrors(t *testing.T) {
 			}
 			if authorization.Reservation.BalanceNanousd != 100 {
 				t.Fatalf("reservation mutated on failure: %+v", authorization.Reservation)
+			}
+		})
+	}
+}
+
+func TestFreeAuthorizationUsesEffectivePlanPolicy(t *testing.T) {
+	for _, raw := range []string{"", `{"WeeklyLimitNanousd":500,"MonthlyHardLimit":false}`} {
+		repo := &billingRepositoryStub{mode: "period", plans: []domainbilling.Plan{{ID: 1, Code: "free", IsActive: true, PeriodCreditNanousd: 750, QuotaPolicyJSON: raw}}, pricing: &domainbilling.ModelPricing{PlatformModelName: "test", OutputNanousdPerMTokens: 2_000_000_000}}
+		svc := NewService(repo)
+		if _, err := svc.AuthorizeUsage(t.Context(), 99, "test", "run"); err != nil {
+			t.Fatal(err)
+		}
+		if repo.reservationRequest == nil || repo.reservationRequest.PeriodCreditNanousd != 750 {
+			t.Fatalf("missing monthly amount: %+v", repo.reservationRequest)
+		}
+		policy, err := domainbilling.DecodeQuotaPolicy(repo.reservationRequest.QuotaPolicyJSON)
+		if err != nil || !policy.MonthlyHardLimit || !repo.reservationRequest.FreePlan || (raw != "" && policy.WeeklyLimitNanousd != 500) {
+			t.Fatalf("effective policy: %+v, %v", policy, err)
+		}
+		if repo.plans[0].QuotaPolicyJSON != raw {
+			t.Fatal("mutated plan")
+		}
+	}
+}
+
+func TestPeriodCompletionBudgetRaisesOnlyWithinQuota(t *testing.T) {
+	repo := &billingRepositoryStub{mode: "period", raiseReservationErr: repository.ErrQuotaExceeded}
+	svc := NewService(repo)
+	auth := &domainbilling.UsageAuthorization{Mode: "period", Reservation: &domainbilling.UsageBalanceReservation{Mode: "period", PeriodCreditNanousd: 500, BalanceNanousd: 10_000}}
+	if err := svc.EnsurePeriodCompletionBudget(t.Context(), auth, 600, 40_000_000); !errors.Is(err, ErrPeriodCreditExceeded) || repo.raisedReservationNanousd != 640 || auth.Reservation.PeriodCreditNanousd != 500 {
+		t.Fatalf("wallet fallback or invalid raise: %v %+v", err, auth.Reservation)
+	}
+	repo.raiseReservationErr = nil
+	if err := svc.EnsurePeriodCompletionBudget(t.Context(), auth, 600, 40_000_000); err != nil || auth.Reservation.PeriodCreditNanousd != 1100 {
+		t.Fatalf("new output allowance not reflected: %v %+v", err, auth.Reservation)
+	}
+}
+
+func TestPaidAuthorizationUsesActivePlanDespiteLegacySoftLimit(t *testing.T) {
+	for _, code := range []string{"basic", "plus", "pro", "custom"} {
+		t.Run(code, func(t *testing.T) {
+			repo := &billingRepositoryStub{
+				mode: "period",
+				plans: []domainbilling.Plan{
+					{ID: 1, Code: "free", IsActive: true, PeriodCreditNanousd: 100},
+					{ID: 2, Code: code, IsActive: true, PeriodCreditNanousd: 750, QuotaPolicyJSON: `{"MonthlyHardLimit":false,"WeeklyLimitNanousd":500,"HourlyLimitNanousd":150,"WindowHours":3}`},
+				},
+				subscriptions: []domainbilling.Subscription{{UserID: 99, PlanID: 2, Status: "active"}},
+				pricing:       &domainbilling.ModelPricing{PlatformModelName: "test", OutputNanousdPerMTokens: 2_000_000_000},
+			}
+			if _, err := NewService(repo).AuthorizeUsage(t.Context(), 99, "test", "run"); err != nil {
+				t.Fatal(err)
+			}
+			req := repo.reservationRequest
+			if req == nil || req.FreePlan || req.PeriodCreditNanousd != 750 {
+				t.Fatalf("wrong plan or concurrency class: %+v", req)
+			}
+			policy, err := domainbilling.DecodeQuotaPolicy(req.QuotaPolicyJSON)
+			if err != nil || !policy.MonthlyHardLimit || policy.WeeklyLimitNanousd != 500 || policy.HourlyLimitNanousd != 150 || policy.WindowHours != 3 {
+				t.Fatalf("effective policy: %+v, %v", policy, err)
 			}
 		})
 	}

@@ -65,7 +65,7 @@
     "interval": "Interval",
     "quota": {
       "title": "Multi-window usage limits",
-      "hint": "All amounts are in USD. Set a weekly or hourly limit to 0 to disable it. Enabled limits apply together and cannot be bypassed with wallet credit.",
+      "hint": "All amounts are in USD. A weekly or hourly limit of 0 disables that limit. A monthly limit of 0 blocks billable requests.",
       "weekly": "Weekly limit (USD)",
       "weekMode": "Weekly window mode",
       "calendar": "Calendar week (Monday reset)",
@@ -75,9 +75,9 @@
       "hourMode": "Hourly window mode",
       "rollingHours": "Rolling hours",
       "firstUse": "Start on first use",
-      "monthlyHard": "Block wallet fallback after monthly credit is exhausted"
+      "monthlyHard": "Billable requests stop when any limit is reached. Subscription usage never draws from the wallet."
     },
-    "periodCredit": "Period credit",
+    "periodCredit": "Monthly limit (USD)",
     "permissionGroup": "Permission group",
     "permissionGroupDescription": "Users subscribed to this plan automatically gain this permission group's model access.",
     "tablePlan": "Plan",

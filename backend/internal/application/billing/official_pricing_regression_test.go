@@ -149,7 +149,7 @@ func TestImportedCacheWritePricingAcrossBillingPaths(t *testing.T) {
 					if protocol == "anthropic_messages" && ttl == "1h" {
 						want = tc.want1h
 					}
-					estimated, err := service.EstimateUsageNanousd(t.Context(), 1, UsageEstimateInput{
+					estimated, _, err := service.EstimateUsageAndOutputRate(t.Context(), 1, UsageEstimateInput{
 						PlatformModelName: "claude-test", ProviderProtocol: protocol, CacheTimeout: ttl, CacheWriteTokens: tc.tokens,
 					})
 					if err != nil || estimated != want {

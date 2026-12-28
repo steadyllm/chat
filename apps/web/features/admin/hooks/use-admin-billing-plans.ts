@@ -40,7 +40,7 @@ export function useAdminBillingPlans({ setPlans }: UseAdminBillingPlansOptions) 
           hourlyCreditUSD: parsePrice(planForm.hourlyCredit),
           windowHours: Number(planForm.windowHours),
           hourlyWindowMode: planForm.hourlyWindowMode === "first_use" ? "first_use" : "rolling",
-          monthlyHardLimit: planForm.monthlyHardLimit,
+          monthlyHardLimit: true,
         },
         permissionGroupID: Number(planForm.permissionGroupID) || undefined,
       });

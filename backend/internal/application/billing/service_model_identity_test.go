@@ -308,8 +308,13 @@ func (r *billingRepositoryStub) ListPlansByIDs(_ context.Context, planIDs []uint
 	}
 	return results, nil
 }
-func (r *billingRepositoryStub) GetActivePlanByCode(context.Context, string) (*domainbilling.Plan, error) {
-	panic("not used")
+func (r *billingRepositoryStub) GetActivePlanByCode(_ context.Context, code string) (*domainbilling.Plan, error) {
+	for _, plan := range r.plans {
+		if plan.Code == code && plan.IsActive {
+			return &plan, nil
+		}
+	}
+	return nil, repository.ErrNotFound
 }
 func (r *billingRepositoryStub) UpdatePlanWithDefaultPrice(_ context.Context, plan *domainbilling.Plan, price *domainbilling.Price) error {
 	r.updatedPlan = plan
@@ -360,7 +365,7 @@ func (r *billingRepositoryStub) AddUsageAndSettleBalance(context.Context, *domai
 	r.usageSettled = true
 	return nil
 }
-func (r *billingRepositoryStub) AddPeriodUsageAndSettleOverage(_ context.Context, _ *domainbilling.UsageLedger, periodStart time.Time, periodEnd time.Time, periodCreditNanousd int64, _ *domainbilling.UsageBalanceReservation) error {
+func (r *billingRepositoryStub) SettlePeriodUsage(_ context.Context, _ *domainbilling.UsageLedger, periodStart time.Time, periodEnd time.Time, periodCreditNanousd int64, _ *domainbilling.UsageBalanceReservation, _ domainbilling.QuotaPolicy) error {
 	r.periodUsageSettled = true
 	r.periodStartAt = periodStart
 	r.periodEndAt = periodEnd
@@ -378,10 +383,10 @@ func (r *billingRepositoryStub) ReserveUsageBalance(_ context.Context, input dom
 		Mode:   input.Mode,
 	}, nil
 }
-func (r *billingRepositoryStub) RaiseUsageBalanceReservation(_ context.Context, _ uint, refNo string, requiredNanousd int64) error {
+func (r *billingRepositoryStub) RaiseUsageBalanceReservation(_ context.Context, _ uint, refNo string, requiredNanousd, preferredNanousd int64) (int64, error) {
 	r.raisedReservationRefNo = refNo
 	r.raisedReservationNanousd = requiredNanousd
-	return r.raiseReservationErr
+	return preferredNanousd, r.raiseReservationErr
 }
 func (r *billingRepositoryStub) RenewUsageBalanceReservation(context.Context, uint, string) error {
 	panic("not used")

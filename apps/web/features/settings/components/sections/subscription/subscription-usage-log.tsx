@@ -41,6 +41,8 @@ type BillingTooltipLabels = {
   cacheNote: string;
   total: string;
   subtotal: string;
+  beforeCap: string;
+  quotaReduction: string;
   freeModelNoBilling: string;
   perCall: string;
   perSecond: string;
@@ -78,6 +80,8 @@ function useBillingTooltipLabels(): BillingTooltipLabels {
       cacheNote: t("cacheNote"),
       total: t("total"),
       subtotal: t("subtotal"),
+      beforeCap: t("beforeCap"),
+      quotaReduction: t("quotaReduction"),
       freeModelNoBilling: t("freeModelNoBilling"),
       perCall: t("perCall"),
       perSecond: t("perSecond"),
@@ -93,6 +97,7 @@ function useBillingTooltipLabels(): BillingTooltipLabels {
 // the readers below accept; parsed snapshots stay records and every reader
 // re-validates its value, so malformed or legacy snapshots degrade to 0/fallbacks.
 type BillingPricingSnapshotFields = {
+  period_capped_nanousd?: number;
   platform_model_name?: string;
   pricing_mode?: "token" | "call" | "duration" | "tiered" | string;
   provider_protocol?: string;
@@ -312,7 +317,8 @@ function buildServiceItemTableRows(serviceItems: BillingServiceItemSnapshot[], l
 
 function isBaseServiceLedger(item: BillingUsageLedgerDTO): boolean {
   const snapshot = parsePricingSnapshot(item.pricingSnapshotJSON);
-  return readServiceItems(snapshot).length > 0 && readMainBilledNanousd(snapshot) <= 0;
+  // Keep capped service ledgers separate so grouping cannot restore the original charge.
+  return readSnapshotNumber(snapshot, "period_capped_nanousd") <= 0 && readServiceItems(snapshot).length > 0 && readMainBilledNanousd(snapshot) <= 0;
 }
 
 type UsageLogDisplayRow = {
@@ -367,16 +373,24 @@ function buildBaseBillingTooltipLines(serviceItems: BillingServiceItemSnapshot[]
 
 function buildServiceBillingTooltipLines(item: BillingUsageLedgerDTO, labels: BillingTooltipLabels, billingDisplay: BillingDisplayOptions): BillingTooltipLine[] {
   const snapshot = parsePricingSnapshot(item.pricingSnapshotJSON);
-  const mainBilledNanousd = readMainBilledNanousd(snapshot);
   const currentServiceItems = readServiceItems(snapshot);
-  const currentServiceBilledNanousd = readServiceItemsBilledNanousd(currentServiceItems);
   const pricingMode = normalizePricingMode(readString(snapshot, "pricing_mode"));
   const inputRate = readSnapshotNumber(snapshot, "input_nanousd_per_m_tokens");
   const outputRate = readSnapshotNumber(snapshot, "output_nanousd_per_m_tokens");
   const cacheReadRate = readSnapshotNumber(snapshot, "cache_read_nanousd_per_m_tokens");
   const cacheWriteRate = readSnapshotNumber(snapshot, "cache_write_nanousd_per_m_tokens");
   const billedOutputTokens = item.outputTokens + item.reasoningTokens;
-  const totalBilledNanousd = mainBilledNanousd + currentServiceBilledNanousd;
+  const totalBilledNanousd = item.billedNanousd;
+  const reduction = readSnapshotNumber(snapshot, "period_capped_nanousd");
+  if (reduction > 0) {
+    const format = (amount: number) => formatTooltipUsageCost(nanousdToUSD(amount), billingDisplay);
+    return [
+      formatBillingTotalLine(labels.beforeCap, format(totalBilledNanousd + reduction)),
+      formatBillingTotalLine(labels.quotaReduction, "−" + format(reduction)),
+      { type: "divider" },
+      formatBillingTotalLine(labels.total, format(totalBilledNanousd)),
+    ];
+  }
   // Free models can still incur charges from service items like MCP; only show as free when the whole bill is 0, consistent with chat messages.
   const freeOfCharge = item.isFreeModel && totalBilledNanousd <= 0;
   const totalLine = formatBillingTotalLine(labels.total, freeOfCharge ? `${formatTooltipUsageCost(0, billingDisplay)} (${labels.freeModelNoBilling})` : formatTooltipUsageCost(nanousdToUSD(totalBilledNanousd), billingDisplay));
@@ -546,10 +560,7 @@ function BaseBillingSummary({ items, billingDisplay }: { items: BillingServiceIt
 
 function ServiceBillingSummary({ item, billingDisplay }: { item: BillingUsageLedgerDTO; billingDisplay: BillingDisplayOptions }) {
   const labels = useBillingTooltipLabels();
-  const snapshot = parsePricingSnapshot(item.pricingSnapshotJSON);
-  const currentServiceItems = readServiceItems(snapshot);
-  const totalNanousd = readMainBilledNanousd(snapshot) + readServiceItemsBilledNanousd(currentServiceItems);
-  const total = item.isFreeModel && totalNanousd <= 0 ? 0 : totalNanousd;
+  const total = item.billedNanousd;
   return (
     <Tooltip>
       <TooltipTrigger asChild>

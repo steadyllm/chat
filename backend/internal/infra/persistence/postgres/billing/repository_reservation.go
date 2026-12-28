@@ -31,12 +31,22 @@ func (r *Repo) ReserveUsageBalance(ctx context.Context, input domainbilling.Usag
 		return nil, repository.ErrInvalidInput
 	}
 
-	policy, err := domainbilling.DecodeQuotaPolicy(input.QuotaPolicyJSON)
-	if err != nil || (input.Mode != "period" && policy.Enabled()) {
+	var policy domainbilling.QuotaPolicy
+	if input.Mode == "period" {
+		var err error
+		policy, err = domainbilling.DecodeQuotaPolicy(input.QuotaPolicyJSON)
+		if err != nil {
+			return nil, repository.ErrInvalidInput
+		}
+		input.QuotaPolicyJSON, err = policy.Encode()
+		if err != nil {
+			return nil, err
+		}
+	} else if input.FreePlan || strings.TrimSpace(input.QuotaPolicyJSON) != "" {
 		return nil, repository.ErrInvalidInput
 	}
 	var result *domainbilling.UsageBalanceReservation
-	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		account, err := getOrCreateBillingAccountForUpdate(tx, input.UserID)
 		if err != nil {
 			return err
@@ -72,68 +82,49 @@ func (r *Repo) ReserveUsageBalance(ctx context.Context, input domainbilling.Usag
 		if err != nil {
 			return err
 		}
-		if activeReservationCount >= domainbilling.UsageReservationMaxActivePerUser {
+		slots := int64(domainbilling.UsageReservationMaxActivePerUser)
+		if input.FreePlan {
+			slots = 1
+		}
+		if activeReservationCount >= slots {
 			return repository.ErrUsageReservationLimitExceeded
 		}
-		availableBalanceNanousd := account.BalanceNanousd
-		if availableBalanceNanousd < 0 {
-			return repository.ErrInsufficientBalance
-		}
-		activeBalanceNanousd, err := sumActiveBalanceReservations(tx, input.UserID, 0, now)
-		if err != nil {
-			return err
-		}
-		availableBalanceNanousd = remainingNonNegativeBudget(availableBalanceNanousd, activeBalanceNanousd, 0)
-
-		availableCreditNanousd := int64(0)
-		if input.Mode == "period" {
-			usedNanousd, usedErr := sumPeriodBilledNanousd(tx, input.UserID, *input.PeriodStartAt, *input.PeriodEndAt)
-			if usedErr != nil {
-				return usedErr
-			}
-			reservedCreditNanousd, reserveErr := sumActivePeriodCreditReservations(
-				tx,
-				input.UserID,
-				*input.PeriodStartAt,
-				*input.PeriodEndAt,
-				0,
-				now,
-			)
-			if reserveErr != nil {
-				return reserveErr
-			}
-			availableCreditNanousd = remainingNonNegativeBudget(input.PeriodCreditNanousd, usedNanousd, reservedCreditNanousd)
-		}
-
-		if policy.MonthlyHardLimit {
-			availableBalanceNanousd = 0
-		}
-		windows, err := quotaWindows(tx, account, policy, now, 0)
-		if err != nil {
-			return err
-		}
-		baseAvailable := addNonNegativeInt64(availableCreditNanousd, availableBalanceNanousd)
-		availableNanousd := quotaBudget(windows, baseAvailable)
-		if availableNanousd <= 0 && (policy.MonthlyHardLimit || (len(windows) > 0 && quotaBudget(windows, math.MaxInt64) <= 0)) {
-			return repository.ErrQuotaExceeded
-		}
+		remainingSlots := slots - activeReservationCount
 		requestedNanousd := input.RequestedNanousd
-		if requestedNanousd <= 0 {
-			// 默认预算按剩余槽位分配，在限制并发风险的同时保留分支并行生成能力。
-			remainingSlots := int64(domainbilling.UsageReservationMaxActivePerUser) - activeReservationCount
-			requestedNanousd = divideBudgetAcrossSlots(availableNanousd, remainingSlots)
-		}
-		if requestedNanousd <= 0 || requestedNanousd > availableNanousd {
-			if requestedNanousd > quotaBudget(windows, math.MaxInt64) || (policy.MonthlyHardLimit && requestedNanousd > baseAvailable) {
+		var periodCreditNanousd int64
+		if input.Mode == "period" {
+			if now.Before(*input.PeriodStartAt) || !now.Before(*input.PeriodEndAt) {
 				return repository.ErrQuotaExceeded
 			}
-			return repository.ErrInsufficientBalance
-		}
-		periodCreditNanousd := minInt64(requestedNanousd, availableCreditNanousd)
-		if err := persistQuotaAnchor(tx, account, windows); err != nil {
-			return err
+			available, _, windows, err := availablePeriodBudget(tx, account, policy, *input.PeriodStartAt, *input.PeriodEndAt, input.PeriodCreditNanousd, now, 0)
+			if err != nil {
+				return err
+			}
+			if available <= 0 || requestedNanousd > available {
+				return repository.ErrQuotaExceeded
+			}
+			// Keep the configured minimum while sharing the tightest window
+			// across the remaining slots. A Free request has just one slot.
+			requestedNanousd = max(requestedNanousd, divideBudgetAcrossSlots(available, remainingSlots))
+			periodCreditNanousd = requestedNanousd
+			if err := persistQuotaAnchor(tx, account, windows); err != nil {
+				return err
+			}
+		} else {
+			reserved, err := sumActiveBalanceReservations(tx, input.UserID, 0, now)
+			if err != nil {
+				return err
+			}
+			available := remainingNonNegativeBudget(account.BalanceNanousd, reserved, 0)
+			if requestedNanousd == 0 {
+				requestedNanousd = divideBudgetAcrossSlots(available, remainingSlots)
+			}
+			if requestedNanousd <= 0 || requestedNanousd > available {
+				return repository.ErrInsufficientBalance
+			}
 		}
 		reservationRow := models.UsageReservation{
+			BaseModel:           models.BaseModel{CreatedAt: now},
 			QuotaPolicyJSON:     input.QuotaPolicyJSON,
 			UserID:              input.UserID,
 			RefNo:               input.RefNo,
@@ -162,15 +153,16 @@ func (r *Repo) ReserveUsageBalance(ctx context.Context, input domainbilling.Usag
 	return result, nil
 }
 
-// RaiseUsageBalanceReservation 在请求形状确定后把预留抬高到覆盖预估成本。预留只增不减：
-// 预估不超过现有预留时保持管理端配置的风险预算；可用预算（排除本预留后的余额与周期额度）
-// 不足以覆盖预估时返回 ErrInsufficientBalance，由调用方在产生任何上游费用之前终止运行。
-func (r *Repo) RaiseUsageBalanceReservation(ctx context.Context, userID uint, refNo string, requiredNanousd int64) error {
+// RaiseUsageBalanceReservation reserves at least requiredNanousd and, if
+// possible, up to preferredNanousd for the next completion. The account lock
+// protects other requests' holds while the model prompt is being priced.
+func (r *Repo) RaiseUsageBalanceReservation(ctx context.Context, userID uint, refNo string, requiredNanousd, preferredNanousd int64) (int64, error) {
 	refNo = strings.TrimSpace(refNo)
-	if userID == 0 || refNo == "" || requiredNanousd < 0 {
-		return repository.ErrInvalidInput
+	if userID == 0 || refNo == "" || requiredNanousd < 0 || preferredNanousd < requiredNanousd {
+		return 0, repository.ErrInvalidInput
 	}
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	var held int64
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		account, err := getOrCreateBillingAccountForUpdate(tx, userID)
 		if err != nil {
 			return err
@@ -188,58 +180,74 @@ func (r *Repo) RaiseUsageBalanceReservation(ctx context.Context, userID uint, re
 		if reservation.Status != domainbilling.UsageReservationStatusActive || !reservation.ExpiresAt.After(now) {
 			return repository.ErrConflict
 		}
-		if requiredNanousd <= addNonNegativeInt64(reservation.BalanceNanousd, reservation.PeriodCreditNanousd) {
+		held = reservation.BalanceNanousd
+		if reservation.Mode == "period" {
+			held = reservation.PeriodCreditNanousd
+		}
+		if preferredNanousd <= held {
 			return nil
 		}
-
-		otherBalanceReservedNanousd, err := sumActiveBalanceReservations(tx, userID, reservation.ID, now)
-		if err != nil {
-			return err
-		}
-		availableBalanceNanousd := remainingNonNegativeBudget(account.BalanceNanousd, otherBalanceReservedNanousd, 0)
-		availableCreditNanousd := int64(0)
-		if reservation.Mode == "period" && reservation.PeriodStartAt != nil && reservation.PeriodEndAt != nil {
-			usedNanousd, usedErr := sumPeriodBilledNanousd(tx, userID, *reservation.PeriodStartAt, *reservation.PeriodEndAt)
-			if usedErr != nil {
-				return usedErr
+		var credit int64
+		switch reservation.Mode {
+		case "period":
+			if reservation.PeriodStartAt == nil || reservation.PeriodEndAt == nil {
+				return repository.ErrConflict
 			}
-			otherCreditReservedNanousd, reserveErr := sumActivePeriodCreditReservations(
-				tx,
-				userID,
-				*reservation.PeriodStartAt,
-				*reservation.PeriodEndAt,
-				reservation.ID,
-				now,
-			)
-			if reserveErr != nil {
-				return reserveErr
+			policy, err := domainbilling.DecodeQuotaPolicy(reservation.QuotaPolicyJSON)
+			if err != nil {
+				return err
 			}
-			availableCreditNanousd = remainingNonNegativeBudget(reservation.PeriodLimitNanousd, usedNanousd, otherCreditReservedNanousd)
-		}
-		policy, err := domainbilling.DecodeQuotaPolicy(reservation.QuotaPolicyJSON)
-		if err != nil {
-			return err
-		}
-		if policy.MonthlyHardLimit {
-			availableBalanceNanousd = 0
-		}
-		windows, err := quotaWindows(tx, account, policy, now, reservation.ID)
-		if err != nil {
-			return err
-		}
-		baseAvailable := addNonNegativeInt64(availableCreditNanousd, availableBalanceNanousd)
-		if requiredNanousd > quotaBudget(windows, baseAvailable) {
-			if requiredNanousd > quotaBudget(windows, math.MaxInt64) || (policy.MonthlyHardLimit && requiredNanousd > baseAvailable) {
+			available, _, _, err := availablePeriodBudget(tx, account, policy, *reservation.PeriodStartAt, *reservation.PeriodEndAt, reservation.PeriodLimitNanousd, now, reservation.ID)
+			if err != nil {
+				return err
+			}
+			if policy.WeeklyLimitNanousd > 0 || policy.HourlyLimitNanousd > 0 {
+				available, _, err = budgetAtBillingTime(tx, account, policy, reservation.CreatedAt.Local(), now, reservation.ID, held, available)
+				if err != nil {
+					return err
+				}
+			}
+			if requiredNanousd > available {
 				return repository.ErrQuotaExceeded
 			}
-			return repository.ErrInsufficientBalance
+			credit = max(held, min(preferredNanousd, available))
+			held = credit
+		case "usage":
+			reserved, err := sumActiveBalanceReservations(tx, userID, reservation.ID, now)
+			if err != nil {
+				return err
+			}
+			available := remainingNonNegativeBudget(account.BalanceNanousd, reserved, 0)
+			if requiredNanousd > available {
+				return repository.ErrInsufficientBalance
+			}
+			held = max(held, min(preferredNanousd, available))
+		default:
+			return repository.ErrConflict
 		}
-		periodCreditNanousd := minInt64(requiredNanousd, availableCreditNanousd)
 		return dberror.Translate(tx.Model(&reservation).Updates(map[string]any{
-			"balance_nanousd":       requiredNanousd - periodCreditNanousd,
-			"period_credit_nanousd": periodCreditNanousd,
+			"balance_nanousd":       held - credit,
+			"period_credit_nanousd": credit,
 		}).Error)
 	})
+	return held, err
+}
+
+// availablePeriodBudget must run with the billing account locked.
+func availablePeriodBudget(tx *gorm.DB, account *models.BillingAccount, policy domainbilling.QuotaPolicy, start, end time.Time, limit int64, now time.Time, excludeID uint) (int64, int64, []domainbilling.QuotaWindow, error) {
+	used, err := sumPeriodBilledNanousd(tx, account.UserID, start, end)
+	if err != nil {
+		return 0, 0, nil, err
+	}
+	reserved, err := sumActivePeriodCreditReservations(tx, account.UserID, start, end, excludeID, now)
+	if err != nil {
+		return 0, 0, nil, err
+	}
+	windows, err := quotaWindows(tx, account, policy, now, excludeID)
+	if err != nil {
+		return 0, 0, nil, err
+	}
+	return quotaBudget(windows, remainingNonNegativeBudget(limit, used, reserved)), used, windows, nil
 }
 
 // ReleaseUsageBalanceReservation 在调用失败时释放预留预算，重复调用保持幂等。

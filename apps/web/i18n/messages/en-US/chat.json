@@ -479,6 +479,8 @@
       "rateNote": "Multiplier",
       "cacheNote": "Cache",
       "total": "Total",
+      "beforeCap": "Usage before limit",
+      "quotaReduction": "Not charged above limit",
       "freeModelNoBilling": "free model, not billed",
       "perCall": "Per call",
       "perSecond": "Per second",

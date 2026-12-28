@@ -3,19 +3,27 @@ package tokenestimate
 
 // Estimate 对混合 CJK 与非 CJK 文本做保守估算：CJK 约 1.5 字符/token，其他字符约 4 字符/token。
 func Estimate(content string) int64 {
-	if content == "" {
-		return 0
-	}
-	var cjk int64
-	var other int64
+	var counter Counter
+	return counter.Add(content)
+}
+
+// Counter applies the same estimate to a stream without rounding up each
+// fragment or repeatedly scanning the full completion.
+type Counter struct{ cjk, other int64 }
+
+func (c *Counter) Add(content string) int64 {
 	for _, char := range content {
 		if isCJK(char) {
-			cjk++
+			c.cjk++
 		} else {
-			other++
+			c.other++
 		}
 	}
-	return (cjk*2+2)/3 + (other+3)/4
+	return c.Tokens()
+}
+
+func (c *Counter) Tokens() int64 {
+	return (c.cjk*2+2)/3 + (c.other+3)/4
 }
 
 func isCJK(char rune) bool {
