@@ -526,20 +526,11 @@ export function SubscriptionSummary({
               </div>
             );
           })}
-          {currentPlan?.quotaPolicy?.monthlyHardLimit ? (
-            <p className="text-xs text-muted-foreground">{t("quota.monthlyHard")}</p>
-          ) : null}
-          <ActionRow
-            title={t("periodOverage.title")}
-            value={t("periodOverage.balance", { value: formatAccountBalance(billingAccount?.balanceUSD ?? 0, billingDisplay) })}
-            action={
-              store ? <StoreTopUpButton store={store} /> : userCenter ? <UserCenterTopUpButton redirect={userCenter} /> : topUpVisible ? (
-                <Button type="button" variant="outline" disabled={billingLoading || topUpLoading} onClick={onOpenTopUpDialog}>
-                  <Banknote className="size-3.5" />
-                  {t("usageBilling.topUp")}
-                </Button>
-              ) : null
-            }
+          <p className="text-xs text-muted-foreground">{t("quota.monthlyHard")}</p>
+          <AccountMetricTile
+            label={t("usageBilling.balanceLabel")}
+            value={formatAccountBalance(billingAccount?.balanceUSD ?? 0, billingDisplay)}
+            icon={<Wallet className="size-4" />}
           />
         </section>
       ) : null}

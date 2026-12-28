@@ -415,13 +415,14 @@ func shouldPersistInterruptedMessageGeneration(input persistInterruptedMessageGe
 	}
 	hasRetainedToolTrace := len(input.ToolCallRows) > 0 || len(input.ServerSideToolUsage) > 0 || len(input.MCPToolUsage) > 0
 	hasObservedUsage := input.Usage.HasObservedInput() || input.Usage.HasObservedOutput()
+	hasStoppedOutput := isQuotaStop(input.Error) && (input.EstimatedOutputTokens > 0 || input.EstimatedReasoningTokens > 0)
 	hasEstimatedCanceledInput := errors.Is(input.Error, ErrMessageGenerationCanceled) &&
 		input.UpstreamCallStarted &&
 		input.EstimatedInputTokens > 0
 	return strings.TrimSpace(input.AssistantText) != "" ||
 		strings.TrimSpace(input.AssistantReasoningText) != "" ||
 		hasRetainedToolTrace ||
-		hasObservedUsage ||
+		hasObservedUsage || hasStoppedOutput ||
 		hasEstimatedCanceledInput
 }
 

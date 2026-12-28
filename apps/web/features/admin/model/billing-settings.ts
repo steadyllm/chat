@@ -55,7 +55,6 @@ export type PlanFormState = {
   hourlyCredit: string;
   windowHours: string;
   hourlyWindowMode: string;
-  monthlyHardLimit: boolean;
   permissionGroupID: string;
 };
 
@@ -280,7 +279,6 @@ export function createPlanFormState(plan: AdminBillingPlanDTO, defaultPermission
     hourlyCredit: String(plan.quotaPolicy?.hourlyCreditUSD ?? 0),
     windowHours: String(plan.quotaPolicy?.windowHours ?? 5),
     hourlyWindowMode: plan.quotaPolicy?.hourlyWindowMode ?? "rolling",
-    monthlyHardLimit: plan.quotaPolicy?.monthlyHardLimit ?? false,
     permissionGroupID,
   };
 }

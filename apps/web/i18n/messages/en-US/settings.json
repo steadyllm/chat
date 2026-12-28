@@ -511,17 +511,13 @@
       "nextRestore": "Next credit recovery: {time}",
       "reset": "Resets: {time}",
       "noReset": "No definite recovery time yet",
-      "monthlyHard": "This plan blocks wallet fallback after the monthly limit is exhausted."
+      "monthlyHard": "Billable requests pause until all applicable limits have available credit. Subscription usage never draws from your wallet."
     },
     "periodUsage": {
       "title": "Plan usage",
       "currentPeriod": "Current billing period",
       "used": "Used {value}",
       "total": "Total {value}"
-    },
-    "periodOverage": {
-      "title": "Overage billing",
-      "balance": "Available balance {value}"
     },
     "entitlements": {
       "title": "Subscription entitlements",
@@ -628,6 +624,8 @@
       "cacheNote": "Cache",
       "total": "Total",
       "subtotal": "Subtotal",
+      "beforeCap": "Usage before limit",
+      "quotaReduction": "Not charged above limit",
       "freeModelNoBilling": "free model, not billed",
       "perCall": "Per call",
       "perSecond": "Per second",
@@ -728,7 +726,7 @@
       "dialogTitle": "Choose a plan",
       "dialogDescription": "Paid through {store}. Subscriptions renew automatically each period and can be canceled anytime in {store}.",
       "topUpDialogTitle": "Top up balance",
-      "topUpDialogDescription": "Paid through {store}. The balance covers usage beyond your plan.",
+      "topUpDialogDescription": "Pay through {store} to add credit for pay-as-you-go usage.",
       "storeName": {
         "apple": "App Store",
         "google": "Google Play"

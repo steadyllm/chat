@@ -153,7 +153,7 @@ func (s *Service) callCompactLLM(ctx context.Context, platformModelName string, 
 	var authorization *domainbilling.UsageAuthorization
 	billingCtx, hasBillingContext := ctx.Value(basicServiceBillingContextKey{}).(basicServiceBillingContext)
 	if hasBillingContext {
-		authorization, err = s.authorizeBasicServiceUsage(ctx, billingCtx.UserID, route.PlatformModelName, "compact")
+		authorization, err = s.authorizeBasicServiceUsage(ctx, billingCtx.UserID, route, "compact", &generateInput)
 		if err != nil {
 			return "", fmt.Errorf("compact usage authorization: %w", err)
 		}
@@ -198,12 +198,24 @@ func withBasicServiceBillingContext(ctx context.Context, userID uint, conversati
 }
 
 // authorizeBasicServiceUsage 为标题、标签和压缩等内部模型调用分配独立预算。
-func (s *Service) authorizeBasicServiceUsage(ctx context.Context, userID uint, platformModelName string, serviceCode string) (*domainbilling.UsageAuthorization, error) {
+func (s *Service) authorizeBasicServiceUsage(ctx context.Context, userID uint, route *channel.ResolvedRoute, serviceCode string, input *llm.GenerateInput) (*domainbilling.UsageAuthorization, error) {
 	if s.billingSvc == nil {
 		return &domainbilling.UsageAuthorization{Mode: "self"}, nil
 	}
 	refNo := "basic_" + strings.TrimSpace(serviceCode) + "_" + uuid.NewString()
-	return s.billingSvc.AuthorizeUsage(ctx, userID, platformModelName, refNo)
+	authorization, err := s.billingSvc.AuthorizeUsage(ctx, userID, route.PlatformModelName, refNo)
+	if err != nil || !authorization.HasPeriodReservation() {
+		return authorization, err
+	}
+	err = s.ensureUsageBudgetCoversEstimate(ctx, authorization, route, input.Options, usageBudgetEstimate{
+		generation: input, InputTokens: estimateGenerateInputTokens(*input),
+	})
+	if err != nil {
+		releaseCtx, cancel := background.WithTimeout(ctx, usageSessionReleaseTimeout)
+		defer cancel()
+		return nil, errors.Join(err, s.releaseBasicServiceUsageAuthorization(releaseCtx, authorization))
+	}
+	return authorization, nil
 }
 
 // releaseBasicServiceUsageAuthorization 释放未产生可计费用量的内部调用预算。

@@ -38,6 +38,7 @@ export type BillingSnapshot = {
   output_nanousd_per_m_tokens?: number;
   call_nanousd_per_call?: number;
   duration_nanousd_per_second?: number;
+  period_capped_nanousd?: number;
   input_billed_nanousd?: number;
   cache_read_billed_nanousd?: number;
   cache_write_billed_nanousd?: number;
@@ -78,6 +79,7 @@ const BILLING_SNAPSHOT_NUMBER_KEYS = [
   "output_nanousd_per_m_tokens",
   "call_nanousd_per_call",
   "duration_nanousd_per_second",
+  "period_capped_nanousd",
   "input_billed_nanousd",
   "cache_read_billed_nanousd",
   "cache_write_billed_nanousd",

@@ -25,11 +25,11 @@ type BillingRepository interface {
 	MarkPaymentOrderPaidAndGrantSubscription(ctx context.Context, orderNo string, externalPaymentID string, paidAt time.Time, subscription *domainbilling.Subscription) (*domainbilling.PaymentOrder, bool, error)
 	AddUsage(ctx context.Context, usage *domainbilling.UsageLedger) error
 	AddUsageAndSettleBalance(ctx context.Context, usage *domainbilling.UsageLedger, reservation *domainbilling.UsageBalanceReservation) error
-	AddPeriodUsageAndSettleOverage(ctx context.Context, usage *domainbilling.UsageLedger, periodStart time.Time, periodEnd time.Time, periodCreditNanousd int64, reservation *domainbilling.UsageBalanceReservation) error
+	SettlePeriodUsage(ctx context.Context, usage *domainbilling.UsageLedger, periodStart time.Time, periodEnd time.Time, periodCreditNanousd int64, reservation *domainbilling.UsageBalanceReservation, unreservedPolicy domainbilling.QuotaPolicy) error
 	ReserveUsageBalance(ctx context.Context, input domainbilling.UsageBalanceReservationRequest) (*domainbilling.UsageBalanceReservation, error)
-	// RaiseUsageBalanceReservation 把有效预留抬高到不低于 requiredNanousd；预留已足够时保持原值，
-	// 可用预算不足返回 ErrInsufficientBalance。
-	RaiseUsageBalanceReservation(ctx context.Context, userID uint, refNo string, requiredNanousd int64) error
+	// RaiseUsageBalanceReservation 尽量将预留提高到 preferredNanousd 并返回实际预留额。
+	// 无法满足 requiredNanousd 时，订阅返回 ErrQuotaExceeded，按量计费返回 ErrInsufficientBalance。
+	RaiseUsageBalanceReservation(ctx context.Context, userID uint, refNo string, requiredNanousd, preferredNanousd int64) (int64, error)
 	RenewUsageBalanceReservation(ctx context.Context, userID uint, refNo string) error
 	ReleaseUsageBalanceReservation(ctx context.Context, userID uint, refNo string) error
 	MarkUsageReservationReconciliationRequired(ctx context.Context, userID uint, refNo string, failureCode string) error

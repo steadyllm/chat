@@ -511,17 +511,13 @@
       "nextRestore": "下一笔额度预计于 {time} 恢复",
       "reset": "重置时间：{time}",
       "noReset": "暂无确定的恢复时间",
-      "monthlyHard": "本套餐启用了月度硬限制，月度额度耗尽后不可使用充值余额。"
+      "monthlyHard": "月、周或小时额度用尽后，收费请求将暂停至额度恢复。订阅用量不会扣除钱包余额。"
     },
     "periodUsage": {
       "title": "套餐使用情况",
       "currentPeriod": "当前计费周期",
       "used": "已使用 {value}",
       "total": "总额度 {value}"
-    },
-    "periodOverage": {
-      "title": "超额按量",
-      "balance": "可用余额 {value}"
     },
     "entitlements": {
       "title": "订阅权益",
@@ -628,6 +624,8 @@
       "cacheNote": "缓存说明",
       "total": "总计",
       "subtotal": "小计",
+      "beforeCap": "按用量计价",
+      "quotaReduction": "超出额度未收取",
       "freeModelNoBilling": "免费模型，不计费",
       "perCall": "每次",
       "perSecond": "每秒",
@@ -728,7 +726,7 @@
       "dialogTitle": "选择套餐",
       "dialogDescription": "通过 {store} 付款，订阅会按周期自动续费，可随时在 {store} 取消。",
       "topUpDialogTitle": "充值余额",
-      "topUpDialogDescription": "通过 {store} 付款，余额到账后可用于超出套餐的用量。",
+      "topUpDialogDescription": "通过 {store} 付款，充值余额可用于按量付费。",
       "storeName": {
         "apple": "App Store",
         "google": "Google Play"

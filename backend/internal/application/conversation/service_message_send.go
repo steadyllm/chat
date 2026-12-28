@@ -747,10 +747,17 @@ func (s *Service) sendMessageInternal(
 	}
 	sendSpan.SetAttributes(promptShapeTraceAttributes("conversation.prompt", plan.promptShape)...)
 	// 提示词形状已确定但尚未调用上游：按预估成本抬高预算预留，余额不足在此终止，不产生任何上游费用。
-	if err := s.ensureUsageBudgetCoversEstimate(ctx, input.UsageAuthorization, route, plan.filteredOptions, usageBudgetEstimate{
-		InputTokens:  plan.estimatedPromptTokens,
-		OutputTokens: messageRequestMaxOutputTokens(plan.filteredOptions),
-	}); err != nil {
+	ensureRouteBudget := func() error {
+		promptTokens := plan.estimatedPromptTokens
+		if input.UsageAuthorization.HasPeriodReservation() {
+			// A continuation may be retried with the full prompt.
+			promptTokens = estimateBillableInputTokens(plan.generateInput, plan.fullLLMMessages)
+		}
+		return s.ensureUsageBudgetCoversEstimate(ctx, input.UsageAuthorization, route, plan.filteredOptions, usageBudgetEstimate{
+			generation: &plan.generateInput, InputTokens: promptTokens,
+		})
+	}
+	if err := ensureRouteBudget(); err != nil {
 		retErr = err
 		return nil, err
 	}
@@ -806,6 +813,11 @@ func (s *Service) sendMessageInternal(
 			TraceRecorder:            traceRecorder,
 		})
 		runState.applyReasoningEffort(plan.reasoningEffort)
+		if input.UsageAuthorization.HasPeriodReservation() {
+			if budgetErr := ensureRouteBudget(); budgetErr != nil {
+				return nil, budgetErr
+			}
+		}
 		runner.beginRouteFailover(plan.routeConfig)
 		sendSpan.SetAttributes(
 			attribute.Bool("conversation.route_failover", true),
@@ -826,6 +838,9 @@ func (s *Service) sendMessageInternal(
 			retErr = ErrMessageGenerationCanceled
 			return nil, retErr
 		}
+	}
+	if isQuotaStop(err) {
+		return nil, err
 	}
 	if err != nil {
 		if !routeFailureRecorded {
@@ -860,12 +875,13 @@ func (s *Service) sendMessageInternal(
 	toolHistoryTrimmedForRun := false
 	// 工具回灌的每次上游调用都独立计费：按本条消息已产生的用量加本次调用的预估成本校验预留，
 	// 余额不足时在发起调用前终止，已产生的用量走中断结算。
-	ensureFollowUpBudget := func(nextInput llm.GenerateInput) error {
-		return s.ensureUsageBudgetCoversEstimate(ctx, input.UsageAuthorization, route, filteredOptions, followUpUsageBudgetEstimate(
-			runner.usage.billedUsage(),
-			estimateBillableInputTokens(nextInput, llmMessages),
-			filteredOptions,
-		))
+	ensureFollowUpBudget := func(nextInput *llm.GenerateInput) error {
+		estimate := followUpUsageBudgetEstimate(runner.usage.billedUsage(), estimateBillableInputTokens(*nextInput, llmMessages))
+		estimate.generation = nextInput
+		if input.UsageAuthorization.HasPeriodReservation() {
+			estimate.CallCount = int64(runner.completedLLMCallCount) + 1
+		}
+		return s.ensureUsageBudgetCoversEstimate(ctx, input.UsageAuthorization, route, filteredOptions, estimate)
 	}
 
 	for len(upstreamOutput.ToolCalls) > 0 && llmCallCount < runner.maxLLMCalls && remainingToolCalls > 0 {
@@ -983,7 +999,7 @@ func (s *Service) sendMessageInternal(
 			applyOpenAIResponsesInstructions(route, routeConfig.Endpoint, &followUpInput)
 		}
 
-		if budgetErr := ensureFollowUpBudget(followUpInput); budgetErr != nil {
+		if budgetErr := ensureFollowUpBudget(&followUpInput); budgetErr != nil {
 			retErr = budgetErr
 			return nil, retErr
 		}
@@ -991,6 +1007,9 @@ func (s *Service) sendMessageInternal(
 		if generationCanceled(ctx, nextErr) {
 			retErr = ErrMessageGenerationCanceled
 			return nil, retErr
+		}
+		if isQuotaStop(nextErr) {
+			return nil, nextErr
 		}
 		if nextErr != nil {
 			s.routeResolver.MarkRouteFailure(ctx, route, nextErr)
@@ -1013,7 +1032,7 @@ func (s *Service) sendMessageInternal(
 		finalInput.DisableTools = true
 		finalInput.PreviousResponseID = ""
 		applyOpenAIResponsesInstructions(route, routeConfig.Endpoint, &finalInput)
-		if budgetErr := ensureFollowUpBudget(finalInput); budgetErr != nil {
+		if budgetErr := ensureFollowUpBudget(&finalInput); budgetErr != nil {
 			retErr = budgetErr
 			return nil, retErr
 		}
@@ -1021,6 +1040,9 @@ func (s *Service) sendMessageInternal(
 		if generationCanceled(ctx, nextErr) {
 			retErr = ErrMessageGenerationCanceled
 			return nil, retErr
+		}
+		if isQuotaStop(nextErr) {
+			return nil, nextErr
 		}
 		if nextErr != nil {
 			s.routeResolver.MarkRouteFailure(ctx, route, nextErr)

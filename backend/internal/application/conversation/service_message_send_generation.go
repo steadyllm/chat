@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	appbilling "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/billing"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/channel"
 	model "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/domain/conversation"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/infra/config"
@@ -211,7 +212,8 @@ type messageGenerationRunner struct {
 	usage         *messageUsageAccumulator
 	traceRecorder *messageTraceRecorder
 	// routeConfig 是当前路由的调用配置，路由故障转移时随之更新。
-	routeConfig llm.RouteConfig
+	routeConfig  llm.RouteConfig
+	billingRoute *channel.ResolvedRoute
 
 	llmRequestCount       int
 	completedLLMCallCount int
@@ -270,6 +272,7 @@ func (r *messageGenerationRunner) warn(ctx context.Context, event string, route 
 
 // generationCall 是一次上游调用的局部观测：本次可见文本、流式用量与可重试性判断。
 type generationCall struct {
+	meter               periodOutputMeter
 	runner              *messageGenerationRunner
 	observation         *generationAttemptObservation
 	visibleText         strings.Builder
@@ -290,12 +293,33 @@ func (c *generationCall) emitVisibleDelta(delta string) error {
 	return nil
 }
 
+// checkResponseBudget also covers adapters that only report usage at completion.
+func (c *generationCall) checkResponseBudget(output *llm.GenerateOutput) error {
+	r := c.runner
+	if c.meter.exceededResponse(output) {
+		r.attemptHadSideEffect = true
+		c.observation.markObservable()
+		r.usage.addObservedUsage(diffLLMUsage(output.Usage, c.streamUsage))
+		if !output.Usage.HasObservedOutput() && c.visibleText.Len() == 0 {
+			r.usage.recordCallVisibleText(output.Text)
+			if output.Reasoning != nil {
+				r.usage.recordCallReasoningText(output.Reasoning.Text)
+			}
+		}
+		return llm.MarkRequestAccepted(appbilling.ErrPeriodCreditExceeded)
+	}
+	return nil
+}
+
 // finalizeNonStreamingOutput 把非流式返回同步进 trace，并按需把正文作为一次性可见增量发出。
 func (c *generationCall) finalizeNonStreamingOutput(output *llm.GenerateOutput, emitVisible bool) error {
 	if output == nil {
 		return nil
 	}
 	r := c.runner
+	if err := c.checkResponseBudget(output); err != nil {
+		return err
+	}
 	if r.traceRecorder != nil && r.traceRecorder.enabled() && r.traceRecorder.onEvent != nil &&
 		(output.Reasoning != nil || len(output.ServerToolCalls) > 0) {
 		c.observation.markObservable()
@@ -338,6 +362,16 @@ func (c *generationCall) handleStreamEvent(generationCtx context.Context, curren
 				return err
 			}
 		}
+	}
+	if c.meter.exceeded(event) {
+		// Account for the rejected chunk without displaying it.
+		r.usage.recordCallVisibleText(event.Delta)
+		if event.Reasoning != nil && event.Reasoning.Kind != messageTraceThinkKindSignature {
+			r.usage.recordCallReasoningText(event.Reasoning.Text)
+		}
+		r.attemptHadSideEffect = true
+		c.observation.markObservable()
+		return llm.MarkRequestAccepted(appbilling.ErrPeriodCreditExceeded)
 	}
 	if event.GeneratedImage != nil {
 		r.attemptHadSideEffect = true
@@ -407,7 +441,12 @@ func (c *generationCall) handleStreamEvent(generationCtx context.Context, curren
 // generate 执行一次上游调用：优先流式，流式不受支持或在产生任何副作用前失败时回退到非流式。
 // fullMessages 是本次调用对应的完整上下文，有状态续传时用于估算上游实际计费的输入规模。
 func (r *messageGenerationRunner) generate(ctx context.Context, currentInput llm.GenerateInput, fullMessages []llm.Message) (*llm.GenerateOutput, error) {
+	var previous llm.Usage
+	if r.completedLLMCallCount > 0 {
+		previous = r.usage.billedUsage()
+	}
 	call := &generationCall{
+		meter:               r.service.periodCallMeter(ctx, r.input.UsageAuthorization, r.billingRoute, currentInput, previous),
 		runner:              r,
 		observation:         &generationAttemptObservation{},
 		thinkingRouter:      &thinkingDeltaRouter{},
@@ -474,6 +513,9 @@ func (r *messageGenerationRunner) generate(ctx context.Context, currentInput llm
 	})
 	generateErr = streamErr
 	if generateErr == nil {
+		generateErr = call.checkResponseBudget(output)
+	}
+	if generateErr == nil {
 		visibleTail, thinkTail := call.thinkingRouter.flush()
 		r.usage.recordCallReasoningText(thinkTail)
 		if r.traceRecorder != nil && thinkTail != "" {
@@ -511,6 +553,7 @@ func (r *messageGenerationRunner) generate(ctx context.Context, currentInput llm
 // 先放弃后台 Responses 模式，再放弃 previous_response_id 续传改发完整上下文。
 // 降级会写回 plan，使后续工具回灌沿用降级后的请求形状。
 func (r *messageGenerationRunner) runRouteAttempt(ctx context.Context, plan *routeGenerationPlan, sendSpan trace.Span) (*llm.GenerateOutput, error) {
+	r.billingRoute = plan.route
 	output, attemptErr := r.generate(ctx, plan.generateInput, plan.fullLLMMessages)
 	if !r.attemptHadSideEffect && r.llmRequestCount < r.maxLLMCalls && plan.generateInput.ResponsesBackground &&
 		r.lastAttemptObservation.canRetry(attemptErr, shouldRetryWithoutResponsesBackground) {

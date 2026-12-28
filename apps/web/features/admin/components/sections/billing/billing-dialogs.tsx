@@ -243,10 +243,7 @@ export function PlanBillingDialog({
                         </Select>
                       </div>
                     </div>
-                    <div className="flex items-center justify-between gap-3">
-                      <p className="text-xs">{t("plans.quota.monthlyHard")}</p>
-                      <Switch checked={planForm.monthlyHardLimit} onCheckedChange={(checked) => setPlanForm({ ...planForm, monthlyHardLimit: checked })} aria-label={t("plans.quota.monthlyHard")} />
-                    </div>
+                    <p className="text-xs text-muted-foreground">{t("plans.quota.monthlyHard")}</p>
                   </div>
 
                   <div className="space-y-1">

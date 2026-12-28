@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
+	"math/bits"
 	"strconv"
 	"strings"
 	"time"
@@ -14,9 +16,12 @@ import (
 	appbilling "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/billing"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/channel"
 	domainbilling "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/domain/billing"
+	domainchannel "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/domain/channel"
 	model "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/domain/conversation"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/ports/llm"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/repository"
+	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/shared/tokenestimate"
+	"go.uber.org/zap"
 )
 
 const (
@@ -137,6 +142,7 @@ func (s *Service) RenewSendMessageUsageAuthorization(ctx context.Context, author
 // usageBudgetEstimate 描述上游调用前已确定的请求形状，用于成本预估与预算校验。
 // 工具循环中再次调用时，字段是本条消息已产生的用量与下一次调用预估之和。
 type usageBudgetEstimate struct {
+	generation       *llm.GenerateInput
 	InputTokens      int64
 	CacheReadTokens  int64
 	CacheWriteTokens int64
@@ -146,14 +152,14 @@ type usageBudgetEstimate struct {
 }
 
 // followUpUsageBudgetEstimate 构造再次调用上游前的累计成本形状：本条消息已产生的计费用量加上
-// 下一次调用的预估输入与请求限定的最大输出。billed 是按计费口径汇总的已产生用量：输入与输出侧
+// 下一次调用的预估输入。下一次输出上限由套餐预算决定。billed 是按计费口径汇总的已产生用量：输入与输出侧
 // 含未上报调用的预估补齐，缓存读写为观测值。
-func followUpUsageBudgetEstimate(billed llm.Usage, nextInputTokens int64, options map[string]any) usageBudgetEstimate {
+func followUpUsageBudgetEstimate(billed llm.Usage, nextInputTokens int64) usageBudgetEstimate {
 	return usageBudgetEstimate{
 		InputTokens:      billed.InputTokens + nextInputTokens,
 		CacheReadTokens:  billed.CacheReadTokens,
 		CacheWriteTokens: billed.CacheWriteTokens,
-		OutputTokens:     billed.OutputTokens + billed.ReasoningTokens + messageRequestMaxOutputTokens(options),
+		OutputTokens:     billed.OutputTokens + billed.ReasoningTokens,
 	}
 }
 
@@ -169,7 +175,11 @@ func (s *Service) ensureUsageBudgetCoversEstimate(
 	if s.billingSvc == nil || authorization == nil || authorization.Reservation == nil || route == nil {
 		return nil
 	}
-	requiredNanousd, err := s.billingSvc.EstimateUsageNanousd(ctx, authorization.Reservation.UserID, appbilling.UsageEstimateInput{
+	strictGeneration := authorization.HasPeriodReservation() && estimate.generation != nil
+	if estimate.generation != nil && !strictGeneration {
+		estimate.OutputTokens += messageRequestMaxOutputTokens(options)
+	}
+	requiredNanousd, outputRate, err := s.billingSvc.EstimateUsageAndOutputRate(ctx, authorization.Reservation.UserID, appbilling.UsageEstimateInput{
 		PlatformModelName:  route.PlatformModelName,
 		ProviderProtocol:   route.Protocol,
 		UpstreamModelName:  route.UpstreamModel,
@@ -190,12 +200,155 @@ func (s *Service) ensureUsageBudgetCoversEstimate(
 	if requiredNanousd > math.MaxInt64-authorization.PaidServiceNanousd {
 		return appbilling.ErrPeriodCreditExceeded
 	}
-	if err := s.billingSvc.EnsureUsageAuthorizationBudget(ctx, authorization, requiredNanousd+authorization.PaidServiceNanousd); err != nil {
+	total := requiredNanousd + authorization.PaidServiceNanousd
+	if strictGeneration && outputRate > 0 {
+		err = s.billingSvc.EnsurePeriodCompletionBudget(ctx, authorization, total, outputRate)
+	} else {
+		err = s.billingSvc.EnsureUsageAuthorizationBudget(ctx, authorization, total)
+	}
+	if err != nil {
 		return err
+	}
+	if strictGeneration {
+		authorization.EstimatedInputTokens = estimate.InputTokens + estimate.CacheReadTokens + estimate.CacheWriteTokens
+		authorization.PeriodOutputLimit = 0
+	}
+	if strictGeneration && outputRate > 0 {
+		remaining := authorization.Reservation.PeriodCreditNanousd - total
+		caps := domainchannel.ResolveModelCapsFromCapabilitiesWithFallback(route.UpstreamModel, route.ModelCapabilitiesJSON, 0)
+		if err := capPeriodCompletion(estimate.generation, remaining, outputRate, int64(caps.MaxOutputTokens)); err != nil {
+			return err
+		}
+		authorization.PeriodOutputLimit = messageRequestMaxOutputTokens(estimate.generation.Options)
 	}
 	authorization.EstimatedModelNanousd = requiredNanousd
 	return nil
 }
+
+// capPeriodCompletion sets a server-owned limit for each call. Rebuild the
+// options so neither user aliases nor a later tool turn can restore a larger cap.
+func capPeriodCompletion(input *llm.GenerateInput, remaining, rate, limit int64) error {
+	if n := messageRequestMaxOutputTokens(input.Options); n > 0 {
+		limit = min(limit, n)
+	}
+	if remaining <= 0 || rate <= 0 || limit <= 0 {
+		return appbilling.ErrPeriodCreditExceeded
+	}
+	// Avoid overflowing remaining * 1e6 when the plan has a large allowance.
+	hi, lo := bits.Mul64(uint64(remaining), 1_000_000)
+	if hi < uint64(rate) {
+		affordable, _ := bits.Div64(hi, lo, uint64(rate))
+		limit = int64(min(uint64(limit), affordable))
+	}
+	if limit <= 0 {
+		return appbilling.ErrPeriodCreditExceeded
+	}
+	opts := maps.Clone(input.Options)
+	if opts == nil {
+		opts = make(map[string]any)
+	}
+	for _, key := range []string{"max_tokens", "max_completion_tokens", "maxOutputTokens", "n", "candidate_count", "candidateCount"} {
+		delete(opts, key)
+	}
+	for _, key := range []string{"generationConfig", "generation_config"} {
+		if nested, ok := opts[key].(map[string]any); ok {
+			clean := maps.Clone(nested)
+			for _, alias := range []string{"maxOutputTokens", "max_output_tokens", "candidateCount", "candidate_count"} {
+				delete(clean, alias)
+			}
+			opts[key] = clean
+		}
+	}
+	opts["max_output_tokens"] = limit
+	input.Options = opts
+	return nil
+}
+
+// periodOutputMeter is a local backstop for streams that ignore provider
+// limits. Hidden tokens reported only at completion are handled at settlement.
+type periodOutputMeter struct {
+	counter tokenestimate.Counter
+	limit   int64
+	reprice func(llm.Usage) (int64, error)
+}
+
+func newPeriodOutputMeter(auth *domainbilling.UsageAuthorization) periodOutputMeter {
+	if !auth.HasPeriodReservation() {
+		return periodOutputMeter{}
+	}
+	return periodOutputMeter{limit: auth.PeriodOutputLimit}
+}
+
+// Some providers report the full context only after accepting the call.
+// Reprice when the observed prompt exceeds the estimate, before forwarding
+// any more text. Repeated cumulative usage events do not trigger more queries.
+func (s *Service) periodCallMeter(ctx context.Context, auth *domainbilling.UsageAuthorization, route *channel.ResolvedRoute, input llm.GenerateInput, previous llm.Usage) periodOutputMeter {
+	m := newPeriodOutputMeter(auth)
+	if m.limit <= 0 || route == nil || s == nil || s.billingSvc == nil {
+		return m
+	}
+	initialEstimate := auth.EstimatedInputTokens
+	checked := initialEstimate
+	var cacheWrites int64
+	m.reprice = func(usage llm.Usage) (int64, error) {
+		total := previous.InputTokens + previous.CacheReadTokens + previous.CacheWriteTokens +
+			usage.InputTokens + usage.CacheReadTokens + usage.CacheWriteTokens
+		if total <= checked && usage.CacheWriteTokens <= cacheWrites {
+			return auth.PeriodOutputLimit, nil
+		}
+		estimate := followUpUsageBudgetEstimate(previous, usage.InputTokens)
+		estimate.CacheReadTokens += usage.CacheReadTokens
+		estimate.CacheWriteTokens += usage.CacheWriteTokens
+		estimate.generation = &input
+		err := s.ensureUsageBudgetCoversEstimate(ctx, auth, route, input.Options, estimate)
+		auth.EstimatedInputTokens = initialEstimate // retain the original value for the audit log
+		if err == nil {
+			checked = max(total, checked)
+			cacheWrites = max(cacheWrites, usage.CacheWriteTokens)
+		}
+		return auth.PeriodOutputLimit, err
+	}
+	return m
+}
+
+func (m *periodOutputMeter) exceeded(event llm.GenerateStreamEvent) bool {
+	if m.limit <= 0 {
+		return false
+	}
+	if event.Reasoning != nil && event.Reasoning.Kind != messageTraceThinkKindSignature {
+		m.counter.Add(event.Reasoning.Text)
+	}
+	estimated := m.counter.Add(event.Delta)
+	if m.reprice != nil && event.Usage.HasObservedInput() {
+		limit, err := m.reprice(event.Usage)
+		if err != nil {
+			return true
+		}
+		m.limit = min(m.limit, limit)
+	}
+	return estimated > m.limit || event.Usage.OutputTokens+event.Usage.ReasoningTokens > m.limit
+}
+
+// Some adapters return a complete response without emitting a delta.
+func (m *periodOutputMeter) exceededResponse(out *llm.GenerateOutput) bool {
+	if m.limit <= 0 || out == nil {
+		return false
+	}
+	// A final payload can repeat the deltas already counted. Recount it
+	// independently and retain the larger estimate for interrupted billing.
+	full := periodOutputMeter{limit: m.limit, reprice: m.reprice}
+	event := llm.GenerateStreamEvent{Delta: out.Text, Usage: out.Usage}
+	if out.Reasoning != nil {
+		event.Reasoning = &llm.ReasoningDelta{Text: out.Reasoning.Text}
+	}
+	exceeded := full.exceeded(event)
+	if full.counter.Tokens() > m.counter.Tokens() {
+		m.counter = full.counter
+	}
+	return exceeded || m.counter.Tokens() > full.limit
+}
+
+func isQuotaStop(err error) bool { return errors.Is(err, appbilling.ErrPeriodCreditExceeded) }
 
 // reservePaidToolBudget holds the priced tool cost in the same reservation
 // as model tokens. Retain the conservative hold until settlement even if a
@@ -347,10 +500,21 @@ func (s *Service) recordUsageWithRetry(ctx context.Context, usage *domainbilling
 	operation := func() error {
 		return s.billingSvc.RecordUsageWithAuthorization(ctx, usage, authorization)
 	}
-	if !usageRecordIsIdempotent(usage, authorization) {
+	if !usageRecordIsIdempotent(usage, authorization) || usage == nil {
 		return operation()
 	}
-	return retryUsageBillingOperation(ctx, operation)
+	quoted := usage.BilledNanousd
+	if err := retryUsageBillingOperation(ctx, operation); err != nil {
+		return err
+	}
+	if s.logger != nil && authorization != nil && authorization.Mode == "period" && quoted > usage.BilledNanousd {
+		s.logger.Warn("period_quota_charge_capped",
+			zap.Uint("user_id", usage.UserID), zap.String("model", usage.PlatformModelName),
+			zap.Int64("estimated_input_tokens", authorization.EstimatedInputTokens),
+			zap.Int64("reported_input_tokens", usage.InputTokens+usage.CacheReadTokens+usage.CacheWriteTokens),
+			zap.Int64("original_nanousd", quoted), zap.Int64("charged_nanousd", usage.BilledNanousd))
+	}
+	return nil
 }
 
 func usageRecordIsIdempotent(usage *domainbilling.UsageLedger, authorization *domainbilling.UsageAuthorization) bool {

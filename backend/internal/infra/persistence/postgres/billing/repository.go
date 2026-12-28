@@ -604,14 +604,15 @@ func (r *Repo) AddUsageAndSettleBalance(ctx context.Context, usage *domainbillin
 	})
 }
 
-// AddPeriodUsageAndSettleOverage 写入周期用量，并将超出套餐额度的部分按量结算。
-func (r *Repo) AddPeriodUsageAndSettleOverage(
+// SettlePeriodUsage 在账户行锁内按各窗口剩余额度结算订阅用量，不扣钱包。
+func (r *Repo) SettlePeriodUsage(
 	ctx context.Context,
 	usage *domainbilling.UsageLedger,
 	periodStart time.Time,
 	periodEnd time.Time,
 	periodCreditNanousd int64,
 	reservation *domainbilling.UsageBalanceReservation,
+	unreservedPolicy domainbilling.QuotaPolicy,
 ) error {
 	if usage == nil {
 		return nil
@@ -619,7 +620,7 @@ func (r *Repo) AddPeriodUsageAndSettleOverage(
 	if usage.UserID == 0 || periodStart.IsZero() || !periodEnd.After(periodStart) || periodCreditNanousd < 0 {
 		return repository.ErrInvalidInput
 	}
-	settledSnapshotJSON := ""
+	var settled domainbilling.UsageLedger
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// 余额账户行锁是周期额度结算的串行化锚点，确保同一用户并发请求按提交顺序重算已用额度。
 		account, err := getOrCreateBillingAccountForUpdate(tx, usage.UserID)
@@ -637,7 +638,7 @@ func (r *Repo) AddPeriodUsageAndSettleOverage(
 			if err = restoreSettledUsageLedger(tx, reservationRow.UsageLedgerID, usage); err != nil {
 				return err
 			}
-			settledSnapshotJSON = usage.PricingSnapshotJSON
+			settled = *usage
 			return nil
 		}
 		if reservationRow == nil {
@@ -646,117 +647,88 @@ func (r *Repo) AddPeriodUsageAndSettleOverage(
 				return restoreErr
 			}
 			if restored {
-				settledSnapshotJSON = usage.PricingSnapshotJSON
+				settled = *usage
 				return nil
 			}
 		}
 
-		var usedBeforeNanousd int64
-		if err = tx.Model(&models.UsageLedger{}).
-			Select("COALESCE(SUM(billed_nanousd), 0)").
-			Where("user_id = ? AND is_free_model = ? AND billing_at >= ? AND billing_at < ?", usage.UserID, false, periodStart, periodEnd).
-			Scan(&usedBeforeNanousd).Error; err != nil {
-			return dberror.Translate(err)
+		if usage.BillingAt.Before(periodStart) || !usage.BillingAt.Before(periodEnd) {
+			return repository.ErrInvalidInput
 		}
-
-		chargeNanousd := usage.BilledNanousd
-		if usage.IsFreeModel || chargeNanousd <= 0 {
-			chargeNanousd = 0
-		}
-		excludeReservationID := uint(0)
+		policy := unreservedPolicy
+		var excludeID uint
+		var reservedCredit, reservedBalance int64
 		if reservationRow != nil {
-			excludeReservationID = reservationRow.ID
-		}
-		otherReservedCreditNanousd, err := sumActivePeriodCreditReservations(
-			tx,
-			usage.UserID,
-			periodStart,
-			periodEnd,
-			excludeReservationID,
-			time.Now(),
-		)
-		if err != nil {
-			return err
-		}
-		remainingNanousd := remainingNonNegativeBudget(periodCreditNanousd, usedBeforeNanousd, otherReservedCreditNanousd)
-		coveredNanousd := minInt64(chargeNanousd, remainingNanousd)
-		overageNanousd := chargeNanousd - coveredNanousd
-		reservedBalanceNanousd := int64(0)
-		reservedCreditNanousd := int64(0)
-		if reservationRow != nil {
-			reservedBalanceNanousd = reservationRow.BalanceNanousd
-			reservedCreditNanousd = reservationRow.PeriodCreditNanousd
-		}
-		balanceChargeNanousd := overageNanousd
-		if reservationRow != nil {
-			policy, err := domainbilling.DecodeQuotaPolicy(reservationRow.QuotaPolicyJSON)
+			excludeID = reservationRow.ID
+			reservedCredit = reservationRow.PeriodCreditNanousd
+			reservedBalance = reservationRow.BalanceNanousd
+			policy, err = domainbilling.DecodeQuotaPolicy(reservationRow.QuotaPolicyJSON)
 			if err != nil {
 				return err
 			}
-			// Record real cost even when a provider returns more than the reserved
-			// budget. A hard monthly limit must never silently debit the wallet.
-			if policy.MonthlyHardLimit {
-				balanceChargeNanousd = 0
+		}
+
+		// In-flight requests own their holds. An unexpectedly large response
+		// can use only its own hold and still-unallocated credit.
+		now := time.Now()
+		ceiling, usedBefore, windows, err := availablePeriodBudget(tx, account, policy, periodStart, periodEnd, periodCreditNanousd, now, excludeID)
+		if err != nil {
+			return err
+		}
+		original := max(usage.BilledNanousd, 0)
+		if usage.IsFreeModel {
+			original = 0
+		}
+		// A long stream may cross a reset. Recheck the window the ledger
+		// belongs to, so it cannot consume credit released during generation.
+		if len(windows) > 0 && original > 0 {
+			var atStart []domainbilling.QuotaWindow
+			ceiling, atStart, err = budgetAtBillingTime(tx, account, policy, usage.BillingAt, now, excludeID, reservedCredit, ceiling)
+			if err != nil {
+				return err
+			}
+			// A separately billed service may have no reservation to open
+			// its first-use window. Include this ledger in that window.
+			if reservationRow == nil && ceiling > 0 && (account.QuotaHourAnchorAt == nil || !usage.BillingAt.Before(*account.QuotaHourAnchorAt)) {
+				if err = persistQuotaAnchor(tx, account, atStart); err != nil {
+					return err
+				}
 			}
 		}
-		reservationDeltaNanousd := balanceChargeNanousd - reservedBalanceNanousd
-		nextBalance := account.BalanceNanousd - balanceChargeNanousd
-
+		charge := min(original, ceiling)
 		ledger := *usage
-		ledger.BalanceAfterNanousd = &nextBalance
+		ledger.BilledNanousd = charge
+		ledger.BalanceAfterNanousd = &account.BalanceNanousd
 		ledger.PricingSnapshotJSON = withPeriodSettlementSnapshot(ledger.PricingSnapshotJSON, map[string]any{
 			"period_credit_nanousd":                   periodCreditNanousd,
-			"period_used_before_nanousd":              usedBeforeNanousd,
-			"period_used_after_nanousd":               addNonNegativeInt64(usedBeforeNanousd, chargeNanousd),
-			"period_credit_covered_nanousd":           coveredNanousd,
-			"period_credit_reserved_nanousd":          reservedCreditNanousd,
-			"period_overage_billed_nanousd":           overageNanousd,
-			"period_balance_charged_nanousd":          balanceChargeNanousd,
-			"period_uncovered_nanousd":                overageNanousd - balanceChargeNanousd,
-			"period_balance_reserved_nanousd":         reservedBalanceNanousd,
-			"period_balance_settlement_delta_nanousd": reservationDeltaNanousd,
+			"period_used_before_nanousd":              usedBefore,
+			"period_used_after_nanousd":               addNonNegativeInt64(usedBefore, charge),
+			"period_credit_covered_nanousd":           charge,
+			"period_credit_reserved_nanousd":          reservedCredit,
+			"period_original_charge_nanousd":          original,
+			"period_capped_nanousd":                   original - charge,
+			"period_overage_billed_nanousd":           0,
+			"period_balance_charged_nanousd":          0,
+			"period_uncovered_nanousd":                original - charge,
+			"period_balance_reserved_nanousd":         reservedBalance,
+			"period_balance_settlement_delta_nanousd": -reservedBalance,
 		})
 		record := toModelUsageLedger(&ledger)
 		if err := tx.Create(&record).Error; err != nil {
 			return dberror.Translate(err)
 		}
-		if balanceChargeNanousd > 0 {
-			// 超出周期额度的真实用量必须完整入账；预留仅限制并发风险，不改变最终扣费金额。
-			// 扣减使用表达式更新而非内存值写回，避免任何绕开行锁的并发写导致覆盖。
-			if err := tx.Model(account).Updates(map[string]any{
-				"balance_nanousd": gorm.Expr("balance_nanousd - ?", balanceChargeNanousd),
-				"currency":        "USD",
-				"status":          "active",
-			}).Error; err != nil {
-				return dberror.Translate(err)
-			}
-			transaction := models.BalanceTransaction{
-				AccountID:           account.ID,
-				UserID:              usage.UserID,
-				Type:                domainbilling.BalanceTransactionTypeUsage,
-				AmountNanousd:       -balanceChargeNanousd,
-				BalanceAfterNanousd: nextBalance,
-				RefType:             "usage_ledger",
-				RefID:               record.ID,
-				RefNo:               reservationRefNo(reservation),
-				Description:         "周期套餐超额按量扣费",
-			}
-			if err := tx.Create(&transaction).Error; err != nil {
-				return dberror.Translate(err)
-			}
-		}
 		if err := settleUsageReservation(tx, reservationRow, record.ID); err != nil {
 			return err
 		}
-		settledSnapshotJSON = ledger.PricingSnapshotJSON
+		ledger.ID = record.ID
+		settled = ledger
 		return nil
 	})
 	if err != nil {
 		return err
 	}
-	if settledSnapshotJSON != "" {
-		usage.PricingSnapshotJSON = settledSnapshotJSON
-	}
+	// The assistant message and API must see the exact persisted amount.
+	*usage = settled
 	return nil
 }
 

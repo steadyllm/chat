@@ -208,8 +208,8 @@ func (s *Service) StreamTemporaryChat(
 		FullMessages: fullMessages,
 	}))
 	if err := s.ensureUsageBudgetCoversEstimate(ctx, input.UsageAuthorization, route, filteredOptions, usageBudgetEstimate{
-		InputTokens:  estimateGenerateInputTokens(generateInput),
-		OutputTokens: messageRequestMaxOutputTokens(filteredOptions),
+		generation:  &generateInput,
+		InputTokens: estimateGenerateInputTokens(generateInput),
 	}); err != nil {
 		if moderationCoord != nil {
 			moderationCoord.WaitInputOnly(ctx)
@@ -230,7 +230,7 @@ func (s *Service) StreamTemporaryChat(
 	})
 	output := generation.Output
 	if generateErr != nil {
-		if output == nil || output.Text == "" && generation.Usage == (llm.Usage{}) {
+		if output == nil || output.Text == "" && generation.Usage == (llm.Usage{}) && generation.StoppedOutputTokens == 0 {
 			if moderationCoord != nil {
 				moderationCoord.WaitInputOnly(ctx)
 			}
@@ -262,6 +262,10 @@ func (s *Service) StreamTemporaryChat(
 		inputTokens = estimateGenerateInputTokens(generateInput)
 	}
 	outputTokens := resolveObservedOrEstimatedOutputTokens(usage.OutputTokens, assistantText)
+	if generation.StoppedOutputTokens > 0 {
+		outputTokens = usage.OutputTokens + generation.StoppedOutputTokens
+		outputObserved = false
+	}
 	usageSource := "observed"
 	switch {
 	case !inputObserved && !outputObserved:
@@ -338,7 +342,7 @@ func (s *Service) StreamTemporaryChat(
 // wrapTemporaryGenerationError 把上游失败包装为统一的上游错误；工具循环中的预算校验失败
 // 不是上游故障，原样返回以保持余额不足的错误语义。
 func wrapTemporaryGenerationError(err error) error {
-	if errors.Is(err, appbilling.ErrUsageBalanceInsufficient) {
+	if isQuotaStop(err) || errors.Is(err, appbilling.ErrUsageBalanceInsufficient) {
 		return err
 	}
 	return wrapUpstreamRequestError(err)

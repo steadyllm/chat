@@ -1092,12 +1092,18 @@ func (s *Service) UpdatePlan(ctx context.Context, planID uint, input PlanUpdateI
 		return nil, err
 	}
 
-	quotaPolicyJSON := current.QuotaPolicyJSON
+	var policy domainbilling.QuotaPolicy
 	if input.QuotaPolicy != nil {
-		quotaPolicyJSON, err = input.QuotaPolicy.Encode()
+		policy = *input.QuotaPolicy
+	} else {
+		policy, err = domainbilling.DecodeQuotaPolicy(current.QuotaPolicyJSON)
 		if err != nil {
 			return nil, ErrInvalidBillingPlan
 		}
+	}
+	quotaPolicyJSON, err := policy.Encode()
+	if err != nil {
+		return nil, ErrInvalidBillingPlan
 	}
 	plan := &domainbilling.Plan{
 		QuotaPolicyJSON:     quotaPolicyJSON,
@@ -1233,6 +1239,7 @@ func (s *Service) RecordUsageWithAuthorization(ctx context.Context, usage *domai
 		periodCreditNanousd := int64(0)
 		var startAt time.Time
 		var endAt time.Time
+		var unreservedPolicy domainbilling.QuotaPolicy
 		if reservation != nil && reservation.Mode == "period" {
 			if reservation.PeriodStartAt == nil || reservation.PeriodEndAt == nil || !reservation.PeriodEndAt.After(*reservation.PeriodStartAt) || reservation.PeriodLimitNanousd < 0 {
 				return repository.ErrInvalidInput
@@ -1248,8 +1255,12 @@ func (s *Service) RecordUsageWithAuthorization(ctx context.Context, usage *domai
 			startAt = resolvedStartAt
 			endAt = resolvedEndAt
 			periodCreditNanousd = plan.PeriodCreditNanousd
+			unreservedPolicy, planErr = domainbilling.DecodeQuotaPolicy(plan.QuotaPolicyJSON)
+			if planErr != nil {
+				return planErr
+			}
 		}
-		if err := s.repo.AddPeriodUsageAndSettleOverage(ctx, usage, startAt, endAt, periodCreditNanousd, reservation); err != nil {
+		if err := s.repo.SettlePeriodUsage(ctx, usage, startAt, endAt, periodCreditNanousd, reservation, unreservedPolicy); err != nil {
 			if errors.Is(err, repository.ErrInsufficientBalance) {
 				return ErrUsageBalanceInsufficient
 			}
@@ -1303,7 +1314,7 @@ func (s *Service) AuthorizeUsageWithPaidServices(ctx context.Context, userID uin
 		RequestedNanousd: max(reservationNanousd, minimumNanousd),
 	}
 	if mode == "period" {
-		// 周期额度和余额预算必须在同一个仓储事务中计算，避免并发请求重复占用同一份额度。
+		// 在仓储事务中统一计算各周期剩余额度，避免并发请求重复占用。
 		plan, startAt, endAt, planErr := s.currentPeriodPlan(ctx, userID, time.Now())
 		if planErr != nil {
 			return nil, planErr
@@ -1311,6 +1322,7 @@ func (s *Service) AuthorizeUsageWithPaidServices(ctx context.Context, userID uin
 		request.PeriodStartAt = &startAt
 		request.PeriodEndAt = &endAt
 		request.PeriodCreditNanousd = plan.PeriodCreditNanousd
+		request.FreePlan = isFreePlanCode(plan.Code)
 		request.QuotaPolicyJSON = plan.QuotaPolicyJSON
 	}
 	reservation, err := s.repo.ReserveUsageBalance(ctx, request)
@@ -1396,20 +1408,20 @@ func calcEstimatedTokenNanousd(input UsageEstimateInput, rates usageEstimateToke
 		calcNanousdByToken(clampNonNegative(input.OutputTokens), applyRateMultiplier(rates.output, multiplier))
 }
 
-// EstimateUsageNanousd 按模型定价与用户费率估算一次调用的成本，用于在上游调用前校验预算。
-// 与账本使用同一套单价、阶梯、速度档位与权限组倍率；免费模型或未配置价格返回 0。
-func (s *Service) EstimateUsageNanousd(ctx context.Context, userID uint, input UsageEstimateInput) (int64, error) {
+// EstimateUsageAndOutputRate quotes both the accumulated cost and marginal
+// output price per million tokens from the same tier, group and schedule.
+func (s *Service) EstimateUsageAndOutputRate(ctx context.Context, userID uint, input UsageEstimateInput) (int64, int64, error) {
 	platformModelName := strings.TrimSpace(input.PlatformModelName)
 	identity, err := s.resolvePlatformModelIdentity(ctx, platformModelName)
 	if err != nil && !errors.Is(err, repository.ErrNotFound) {
-		return 0, err
+		return 0, 0, err
 	}
 	pricing, err := s.getResolvedModelPricing(ctx, platformModelName)
 	if err != nil && !errors.Is(err, repository.ErrNotFound) {
-		return 0, err
+		return 0, 0, err
 	}
 	if pricing == nil || pricing.IsFree {
-		return 0, nil
+		return 0, 0, nil
 	}
 	providerProtocol := strings.TrimSpace(input.ProviderProtocol)
 	requestSpeed := normalizeUsageSpeed(input.RequestSpeed)
@@ -1423,7 +1435,7 @@ func (s *Service) EstimateUsageNanousd(ctx context.Context, userID uint, input U
 	)
 	snap, err := s.GetCurrentSubscriptionSnapshot(ctx, userID, time.Now())
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	var subGroupID *uint
 	if snap != nil {
@@ -1431,7 +1443,7 @@ func (s *Service) EstimateUsageNanousd(ctx context.Context, userID uint, input U
 	}
 	groupRatePercent, err := s.resolveGroupRatePercent(ctx, userID, identity.PlatformModelID, subGroupID)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	rateMultiplier = composeRatePercent(rateMultiplier, groupRatePercent)
 	if schedule := resolveSchedulePeriodJSON(pricing.SchedulePricingJSON, time.Now()); schedule != nil {
@@ -1444,13 +1456,13 @@ func (s *Service) EstimateUsageNanousd(ctx context.Context, userID uint, input U
 		if callCount <= 0 {
 			callCount = 1
 		}
-		return callCount * applyRateMultiplier(pricing.CallNanousdPerCall, rateMultiplier), nil
+		return callCount * applyRateMultiplier(pricing.CallNanousdPerCall, rateMultiplier), 0, nil
 	case domainbilling.PricingModeDuration:
-		return clampNonNegative(input.DurationSeconds) * applyRateMultiplier(pricing.DurationNanousdPerSecond, rateMultiplier), nil
+		return clampNonNegative(input.DurationSeconds) * applyRateMultiplier(pricing.DurationNanousdPerSecond, rateMultiplier), 0, nil
 	case domainbilling.PricingModeTiered:
 		tiers, err := parseTieredPricingTiers(pricing.TieredPricingJSON)
 		if err != nil {
-			return 0, err
+			return 0, 0, err
 		}
 		// 阶梯与账本一致：按输入侧总量（非缓存 + 缓存读 + 缓存写）选档。
 		tier := resolveTieredPricingTier(tieredPricingInputTokens(input.InputTokens, input.CacheReadTokens, input.CacheWriteTokens), tiers).tier
@@ -1459,32 +1471,59 @@ func (s *Service) EstimateUsageNanousd(ctx context.Context, userID uint, input U
 			cacheRead:  tierCacheReadRate(tier),
 			cacheWrite: resolveCacheWriteNanousdPerMTokens(tierCacheWriteRate(tier), pricing.CacheWritePriceBasis, providerProtocol, input.CacheTimeout),
 			output:     tier.outputNanousdPerMTokens,
-		}, rateMultiplier), nil
+		}, rateMultiplier), applyRateMultiplier(tier.outputNanousdPerMTokens, rateMultiplier), nil
 	default:
 		return calcEstimatedTokenNanousd(input, usageEstimateTokenRates{
 			input:      pricing.InputNanousdPerMTokens,
 			cacheRead:  pricing.CacheReadNanousdPerMTokens,
 			cacheWrite: resolveCacheWriteNanousdPerMTokens(pricing.CacheWriteNanousdPerMTokens, pricing.CacheWritePriceBasis, providerProtocol, input.CacheTimeout),
 			output:     pricing.OutputNanousdPerMTokens,
-		}, rateMultiplier), nil
+		}, rateMultiplier), applyRateMultiplier(pricing.OutputNanousdPerMTokens, rateMultiplier), nil
 	}
 }
 
-// EnsureUsageAuthorizationBudget 在请求形状确定后把预算预留抬高到不低于 requiredNanousd。
-// 授权时的预留只是管理端配置的风险预算，这里用真实请求形状的预估成本补足，让余额不足的请求
-// 在产生任何上游费用之前被拒绝。没有预留（self 模式、免费模型）或预留已足够时无操作。
-// 结算按数据库中的预留行进行，授权快照只用于定位预留，因此这里不回写内存中的金额。
+// EnsureUsageAuthorizationBudget 在调用模型或付费工具前校验最低预算。
 func (s *Service) EnsureUsageAuthorizationBudget(ctx context.Context, authorization *domainbilling.UsageAuthorization, requiredNanousd int64) error {
+	return s.reserveUsageBudget(ctx, authorization, requiredNanousd, requiredNanousd)
+}
+
+// EnsurePeriodCompletionBudget leaves room for at least one output token.
+// If a large prompt exhausts this request's share, ask for a new output
+// allowance without touching the budget already held by other requests.
+func (s *Service) EnsurePeriodCompletionBudget(ctx context.Context, authorization *domainbilling.UsageAuthorization, cost, rate int64) error {
+	tokenCost := rate / 1_000_000
+	if rate%1_000_000 != 0 {
+		tokenCost++
+	}
+	if !authorization.HasPeriodReservation() || cost < 0 || tokenCost <= 0 || cost > math.MaxInt64-tokenCost {
+		return ErrPeriodCreditExceeded
+	}
+	share := authorization.Reservation.PeriodCreditNanousd
+	if cost+tokenCost <= share {
+		return nil
+	}
+	preferred := cost + min(max(share, tokenCost), math.MaxInt64-cost)
+	return s.reserveUsageBudget(ctx, authorization, cost+tokenCost, preferred)
+}
+
+func (s *Service) reserveUsageBudget(ctx context.Context, authorization *domainbilling.UsageAuthorization, requiredNanousd, preferredNanousd int64) error {
 	if authorization == nil || authorization.Reservation == nil || requiredNanousd <= 0 {
 		return nil
 	}
 	reservation := authorization.Reservation
-	if requiredNanousd <= reservation.BalanceNanousd+reservation.PeriodCreditNanousd {
+	held := reservation.PeriodCreditNanousd
+	if !authorization.HasPeriodReservation() {
+		held += reservation.BalanceNanousd
+	}
+	if preferredNanousd <= held {
 		return nil
 	}
-	err := s.repo.RaiseUsageBalanceReservation(ctx, reservation.UserID, reservation.RefNo, requiredNanousd)
+	reserved, err := s.repo.RaiseUsageBalanceReservation(ctx, reservation.UserID, reservation.RefNo, requiredNanousd, preferredNanousd)
 	switch {
 	case err == nil:
+		if authorization.HasPeriodReservation() {
+			reservation.PeriodCreditNanousd = reserved
+		}
 		return nil
 	case errors.Is(err, repository.ErrQuotaExceeded):
 		return ErrPeriodCreditExceeded
@@ -1741,7 +1780,7 @@ func subscriptionPlanRank(plan domainbilling.Plan) int {
 }
 
 func isFreePlanCode(code string) bool {
-	return strings.TrimSpace(code) == "free"
+	return strings.EqualFold(strings.TrimSpace(code), "free")
 }
 
 func subscriptionEndSortTime(subscription domainbilling.Subscription) time.Time {
@@ -1813,6 +1852,11 @@ func (s *Service) BuildUsageLedger(ctx context.Context, input UsagePricingInput)
 	}
 	// 时段按账本时间命中，预留与结算在同一时刻语义下保持一致。
 	ledgerAt := input.BillingAt
+	// A subscription belongs to the window in which its budget was reserved,
+	// even when a stream or a background service finishes after a reset.
+	if input.Authorization.HasPeriodReservation() && !input.Authorization.Reservation.CreatedAt.IsZero() {
+		ledgerAt = input.Authorization.Reservation.CreatedAt.Local()
+	}
 	if ledgerAt.IsZero() {
 		ledgerAt = time.Now()
 	}

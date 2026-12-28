@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	appbilling "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/billing"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/channel"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/ports/llm"
 )
@@ -14,6 +15,8 @@ type temporaryGenerationResult struct {
 	Output            *llm.GenerateOutput
 	Usage             llm.Usage
 	FirstTokenLatency int64
+	// Estimate only for an interrupted call with no upstream output usage.
+	StoppedOutputTokens int64
 	// MCPToolUsage 聚合本次临时生成中成功的 MCP 调用；错误中断时也需带出已产生的上游费用。
 	MCPToolUsage []MCPToolUsageItem
 	// LLMCallCount 是成功返回的上游 LLM 调用数，供按次计费结算。
@@ -47,6 +50,7 @@ func (s *Service) runTemporaryGeneration(ctx context.Context, input temporaryGen
 	firstTokenLatency := int64(0)
 	llmCallCount := 0
 	completedLLMCallCount := 0
+	var stoppedOutputTokens int64
 
 	runGenerate := func(currentInput llm.GenerateInput, prepareInput bool) (*llm.GenerateOutput, error) {
 		if prepareInput {
@@ -61,6 +65,7 @@ func (s *Service) runTemporaryGeneration(ctx context.Context, input temporaryGen
 		}
 		currentInput = enforceTemporaryGenerateInput(currentInput)
 
+		meter := s.periodCallMeter(ctx, request.UsageAuthorization, route, currentInput, totalUsage)
 		var callText strings.Builder
 		var observedUsage llm.Usage
 		llmCallCount++
@@ -70,6 +75,9 @@ func (s *Service) runTemporaryGeneration(ctx context.Context, input temporaryGen
 				if emitErr := emitLLMUsageEvent(request.OnEvent, addLLMUsage(totalUsage, observedUsage)); emitErr != nil {
 					return emitErr
 				}
+			}
+			if meter.exceeded(event) {
+				return llm.MarkRequestAccepted(appbilling.ErrPeriodCreditExceeded)
 			}
 			if traceRecorder != nil && event.Reasoning != nil && event.Reasoning.Text != "" {
 				traceRecorder.appendUpstreamReasoning(event.Reasoning.Kind, event.Reasoning.Text, reasoningPayload(event.Reasoning))
@@ -96,17 +104,23 @@ func (s *Service) runTemporaryGeneration(ctx context.Context, input temporaryGen
 		if output == nil {
 			output = &llm.GenerateOutput{}
 		}
-		if output.Text == "" {
+		if err == nil && meter.exceededResponse(output) {
+			err = llm.MarkRequestAccepted(appbilling.ErrPeriodCreditExceeded)
+		}
+		if output.Text == "" || isQuotaStop(err) {
 			output.Text = callText.String()
 		}
 		if output.Usage == (llm.Usage{}) {
 			output.Usage = observedUsage
 		}
+		if isQuotaStop(err) && !output.Usage.HasObservedOutput() {
+			stoppedOutputTokens = meter.counter.Tokens()
+		}
 		totalUsage = addLLMUsage(totalUsage, output.Usage)
 		totalServerToolUsage = addServerSideToolUsage(totalServerToolUsage, output.ServerSideToolUsage)
 		output.ServerSideToolUsage = totalServerToolUsage
 		if err != nil {
-			if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+			if !isQuotaStop(err) && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 				s.routeResolver.MarkRouteFailure(ctx, route, err)
 			}
 			return output, err
@@ -119,11 +133,12 @@ func (s *Service) runTemporaryGeneration(ctx context.Context, input temporaryGen
 	output, err := runGenerate(initialInput, false)
 	buildResult := func() temporaryGenerationResult {
 		return temporaryGenerationResult{
-			Output:            output,
-			Usage:             totalUsage,
-			FirstTokenLatency: firstTokenLatency,
-			MCPToolUsage:      totalMCPToolUsage,
-			LLMCallCount:      completedLLMCallCount,
+			Output:              output,
+			Usage:               totalUsage,
+			FirstTokenLatency:   firstTokenLatency,
+			StoppedOutputTokens: stoppedOutputTokens,
+			MCPToolUsage:        totalMCPToolUsage,
+			LLMCallCount:        completedLLMCallCount,
 		}
 	}
 	if err != nil {
@@ -136,12 +151,13 @@ func (s *Service) runTemporaryGeneration(ctx context.Context, input temporaryGen
 	ledger := newToolExecutionLedger()
 	// 工具回灌的每次上游调用都独立计费：按已产生的用量加本次调用的预估成本校验预留，
 	// 余额不足时在发起调用前终止，已产生的用量由调用方结算。临时对话每次调用都发送完整上下文。
-	ensureFollowUpBudget := func(nextInput llm.GenerateInput) error {
-		return s.ensureUsageBudgetCoversEstimate(ctx, request.UsageAuthorization, route, initialInput.Options, followUpUsageBudgetEstimate(
-			totalUsage,
-			estimateGenerateInputTokens(nextInput),
-			initialInput.Options,
-		))
+	ensureFollowUpBudget := func(nextInput *llm.GenerateInput) error {
+		estimate := followUpUsageBudgetEstimate(totalUsage, estimateGenerateInputTokens(*nextInput))
+		estimate.generation = nextInput
+		if request.UsageAuthorization.HasPeriodReservation() {
+			estimate.CallCount = int64(completedLLMCallCount) + 1
+		}
+		return s.ensureUsageBudgetCoversEstimate(ctx, request.UsageAuthorization, route, initialInput.Options, estimate)
 	}
 	for len(output.ToolCalls) > 0 && llmCallCount < maxLLMCalls && remainingToolCalls > 0 {
 		pending := output.ToolCalls
@@ -196,7 +212,7 @@ func (s *Service) runTemporaryGeneration(ctx context.Context, input temporaryGen
 			followUp.Tools = nil
 			followUp.DisableTools = true
 		}
-		if err = ensureFollowUpBudget(followUp); err != nil {
+		if err = ensureFollowUpBudget(&followUp); err != nil {
 			return buildResult(), err
 		}
 		output, err = runGenerate(followUp, true)
@@ -210,7 +226,7 @@ func (s *Service) runTemporaryGeneration(ctx context.Context, input temporaryGen
 		finalInput.Messages = buildFinalToolSynthesisMessages(messages, "The maximum number of tool calls for this run has been reached. Stop calling tools and produce the final answer based on the tool results already available.")
 		finalInput.Tools = nil
 		finalInput.DisableTools = true
-		if err = ensureFollowUpBudget(finalInput); err != nil {
+		if err = ensureFollowUpBudget(&finalInput); err != nil {
 			return buildResult(), err
 		}
 		output, err = runGenerate(finalInput, true)

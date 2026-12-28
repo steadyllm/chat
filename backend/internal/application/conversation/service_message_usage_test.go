@@ -298,13 +298,12 @@ func TestFollowUpUsageBudgetEstimateAccumulatesObservedAndNextCall(t *testing.T)
 	got := followUpUsageBudgetEstimate(
 		accumulator.billedUsage(),
 		nextInputTokens,
-		map[string]any{"max_tokens": 4096},
 	)
 	want := usageBudgetEstimate{
 		InputTokens:      800 + 500 + nextInputTokens,
 		CacheReadTokens:  2_000,
 		CacheWriteTokens: 300,
-		OutputTokens:     120 + unobservedOutputTokens + 60 + 4096,
+		OutputTokens:     120 + unobservedOutputTokens + 60,
 	}
 	if got != want {
 		t.Fatalf("followUpUsageBudgetEstimate() = %+v, want %+v", got, want)
@@ -851,5 +850,56 @@ func TestResolveGeneratedVideoDurationsSumsEveryArtifact(t *testing.T) {
 	}, 6)
 	if total != 10 || len(durations) != 2 || durations[0] != 4 || durations[1] != 6 {
 		t.Fatalf("unexpected generated video durations: %#v total=%d", durations, total)
+	}
+}
+
+func TestPeriodCompletionBudgetAndStreamStop(t *testing.T) {
+	nested := map[string]any{"maxOutputTokens": 9999, "candidateCount": 3, "temperature": 0.5}
+	options := map[string]any{"max_completion_tokens": 10000, "max_tokens": 9000, "generationConfig": nested, "n": 4}
+	input := llm.GenerateInput{Options: options}
+	if err := capPeriodCompletion(&input, 120_001, 40_000_000_000, 8192); err != nil {
+		t.Fatal(err)
+	}
+	if got := messageRequestMaxOutputTokens(input.Options); got != 3 {
+		t.Fatalf("limit: %d", got)
+	}
+	if len(options) != 4 || len(nested) != 3 || len(input.Options) != 2 || len(input.Options["generationConfig"].(map[string]any)) != 1 {
+		t.Fatalf("conflicting options: %+v / %+v", input.Options, options)
+	}
+	if err := capPeriodCompletion(&input, 39_999, 40_000_000_000, 8192); !errors.Is(err, appbilling.ErrPeriodCreditExceeded) {
+		t.Fatalf("sub-token budget: %v", err)
+	}
+	below := llm.GenerateInput{Options: map[string]any{"max_tokens": 2}}
+	if err := capPeriodCompletion(&below, 400_000, 40_000_000_000, 8192); err != nil || messageRequestMaxOutputTokens(below.Options) != 2 {
+		t.Fatalf("client limit: %+v, %v", below, err)
+	}
+	missing := llm.GenerateInput{}
+	if err := capPeriodCompletion(&missing, 200_000, 40_000_000_000, 8192); err != nil || messageRequestMaxOutputTokens(missing.Options) != 5 {
+		t.Fatalf("missing limit: %+v, %v", missing, err)
+	}
+	auth := &domainbilling.UsageAuthorization{Reservation: &domainbilling.UsageBalanceReservation{Mode: "period"}, PeriodOutputLimit: 3}
+	meter := newPeriodOutputMeter(auth)
+	for _, part := range []string{"a", "b", "cd", "efgh"} {
+		if meter.exceeded(llm.GenerateStreamEvent{Delta: part}) {
+			t.Fatal("chunk rounding exceeded the limit")
+		}
+	}
+	if meter.exceeded(llm.GenerateStreamEvent{Reasoning: &llm.ReasoningDelta{Kind: messageTraceThinkKindSignature, Text: "signature"}}) {
+		t.Fatal("charged a signature")
+	}
+	if meter.exceeded(llm.GenerateStreamEvent{Reasoning: &llm.ReasoningDelta{Text: "想"}}) {
+		t.Fatal("rejected exact limit")
+	}
+	if !meter.exceeded(llm.GenerateStreamEvent{Delta: "字"}) {
+		t.Fatal("failed to stop excess text")
+	}
+	meter = newPeriodOutputMeter(auth)
+	if !meter.exceeded(llm.GenerateStreamEvent{Usage: llm.Usage{OutputTokens: 2, ReasoningTokens: 2}}) {
+		t.Fatal("ignored reported reasoning")
+	}
+	auth.Reservation.Mode = "usage"
+	meter = newPeriodOutputMeter(auth)
+	if meter.exceeded(llm.GenerateStreamEvent{Delta: strings.Repeat("x", 1000)}) {
+		t.Fatal("capped usage billing")
 	}
 }

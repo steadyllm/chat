@@ -271,6 +271,7 @@ type Redemption struct {
 
 // UsageBalanceReservationRequest 描述调用前需要原子预留的风险预算。
 type UsageBalanceReservationRequest struct {
+	FreePlan            bool
 	QuotaPolicyJSON     string
 	UserID              uint
 	RefNo               string
@@ -309,10 +310,17 @@ type UsageBalanceReservation struct {
 type UsageAuthorization struct {
 	// Request-local estimates; only the generation loop updates these.
 	EstimatedModelNanousd int64
+	EstimatedInputTokens  int64
+	PeriodOutputLimit     int64
 	PaidServiceNanousd    int64
 	Mode                  string
 	RefNo                 string
 	Reservation           *UsageBalanceReservation
+}
+
+// HasPeriodReservation reports whether the request is billed against a subscription.
+func (a *UsageAuthorization) HasPeriodReservation() bool {
+	return a != nil && a.Reservation != nil && a.Reservation.Mode == "period"
 }
 
 // ModelPricing 表示平台模型名对应的统一计费单价。

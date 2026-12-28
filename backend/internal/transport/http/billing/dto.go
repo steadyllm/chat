@@ -131,9 +131,6 @@ type QuotaWindowResponse struct {
 }
 
 func quotaPolicyResponse(raw string) *PlanQuotaPolicy {
-	if raw == "" {
-		return nil
-	}
 	p, err := domainbilling.DecodeQuotaPolicy(raw)
 	if err != nil {
 		return nil
