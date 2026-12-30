@@ -5,9 +5,8 @@ import type {
   CreatedChatMessages,
   SubmitChatMessageInput,
 } from "@/features/chat/hooks/use-chat-message-actions";
-import { MIN_SUMMARY_ANSWERS } from "@/features/chat/model/chat-compare";
 import type { PendingAttachment } from "@/features/chat/types/chat-runtime";
-import type { MessageUIStateInput, SendMessageResult } from "@/shared/api/conversation-types";
+import type { MessageUIStateInput } from "@/shared/api/conversation-types";
 
 // How long a run waits for one of the user's paid request slots. The slot can outlive the previous
 // answer, because the chat title and labels are generated right after it, and other chats may hold slots.
@@ -25,7 +24,6 @@ export type RunningCompareTurn = {
 };
 
 type CompareRunOutcome = {
-  result: SendMessageResult | null;
   concurrencyLimited: boolean;
 };
 
@@ -46,20 +44,10 @@ function withoutPreviews(attachments: PendingAttachment[]): PendingAttachment[] 
   return attachments.map((item) => ({ ...item, previewURL: undefined }));
 }
 
-function summarizableAnswerID(result: SendMessageResult | null): string | null {
-  const answer = result?.assistantMessage;
-  if (!answer?.content.trim()) {
-    return null;
-  }
-  const status = answer.status || "success";
-  return status === "success" || status === "interrupted" ? answer.publicID : null;
-}
-
 /**
- * Runs one message through the model of every pane and then summarizes the answers. The first
- * message of a chat is shared: the first model creates it and the others answer that same message
- * as siblings. Later messages are sent once per pane, each continuing its own thread. Every run
- * streams, bills and fails on its own.
+ * Runs one message through the model of every pane. The first message of a chat is shared: the
+ * first model creates it and the others answer that same message as siblings. Later messages are
+ * sent once per pane, each continuing its own thread. Every run streams, bills and fails on its own.
  */
 export function useChatCompareTurn({
   collectUIStates,
@@ -77,7 +65,6 @@ export function useChatCompareTurn({
   const runTurn = React.useCallback(
     async (
       turn: RunningCompareTurn,
-      autoSummary: boolean,
       startRuns: (
         startRun: (input: SubmitChatMessageInput, handleLimit?: boolean) => {
           created: Promise<CreatedChatMessages | null>;
@@ -87,7 +74,7 @@ export function useChatCompareTurn({
     ) => {
       setRunningTurns((current) => [...current, turn]);
       const startRun = (input: SubmitChatMessageInput, handleLimit = false) => {
-        const outcome: CompareRunOutcome = { result: null, concurrencyLimited: false };
+        const outcome: CompareRunOutcome = { concurrencyLimited: false };
         let resolveCreated: (created: CreatedChatMessages | null) => void = () => undefined;
         const created = new Promise<CreatedChatMessages | null>((resolve) => {
           resolveCreated = resolve;
@@ -96,9 +83,6 @@ export function useChatCompareTurn({
           ...input,
           onRunStarted: (runID) => turn.runIDs.add(runID),
           onMessagesCreated: resolveCreated,
-          onCompleted: (result) => {
-            outcome.result = result;
-          },
           onConcurrencyLimited: handleLimit
             ? () => {
                 outcome.concurrencyLimited = true;
@@ -125,7 +109,7 @@ export function useChatCompareTurn({
         const runs = await startRuns(startRun);
         // Answers beyond the user's paid request slots follow one by one, as soon as a slot is free.
         let waiting: Promise<unknown> = Promise.resolve();
-        const outcomes = await Promise.all(
+        await Promise.all(
           runs.map(async (run) => {
             const outcome = await run.finished;
             if (!outcome.concurrencyLimited) return outcome;
@@ -134,27 +118,6 @@ export function useChatCompareTurn({
             return retried;
           }),
         );
-
-        const answered = outcomes.flatMap((outcome, index) => {
-          const answerID = summarizableAnswerID(outcome.result);
-          return answerID && outcome.result ? [{ answerID, userID: outcome.result.userMessage.publicID, input: runs[index].input }] : [];
-        });
-        if (!autoSummary || turn.stopped || answered.length < MIN_SUMMARY_ANSWERS) {
-          return;
-        }
-        const { answerID, userID, input } = answered[0];
-        await runWhenSlotIsFree({
-          ...input,
-          parentMessagePublicID: userID,
-          sourceMessagePublicID: answerID,
-          branchReason: "summary",
-          resetComposer: false,
-          currentAttachments: withoutPreviews(input.currentAttachments),
-          keepConversationModel: true,
-          followBranch: false,
-          quiet: false,
-          compareAnswerPublicIDs: answered.map((item) => item.answerID),
-        });
       } finally {
         setRunningTurns((current) => current.filter((item) => item !== turn));
       }
@@ -166,11 +129,9 @@ export function useChatCompareTurn({
     async ({
       submission,
       models,
-      autoSummary,
     }: {
       submission: SubmitChatMessageInput;
       models: readonly string[];
-      autoSummary: boolean;
     }) => {
       const turn: RunningCompareTurn = {
         conversationScopeKey: null,
@@ -178,10 +139,10 @@ export function useChatCompareTurn({
         runIDs: new Set(),
         stopped: false,
       };
-      await runTurn(turn, autoSummary, async (startRun) => {
+      await runTurn(turn, async (startRun) => {
         // Later runs can start after the user opened another chat, so the state is taken once, now.
         const uiStates = collectUIStates();
-        const first = startRun({ ...submission, platformModelName: models[0], uiStates, quiet: autoSummary });
+        const first = startRun({ ...submission, platformModelName: models[0], uiStates });
         const runs = [first.run];
         const created = await first.created;
         if (!created) {
@@ -225,10 +186,10 @@ export function useChatCompareTurn({
 
   /** Continues every pane's own thread with the same message. */
   const continuePanes = React.useCallback(
-    async ({ submissions, autoSummary }: { submissions: SubmitChatMessageInput[]; autoSummary: boolean }) => {
+    async (submissions: SubmitChatMessageInput[]) => {
       const turn: RunningCompareTurn = { conversationScopeKey, plannedModels: [], runIDs: new Set(), stopped: false };
       const uiStates = collectUIStates();
-      await runTurn(turn, autoSummary, async (startRun) =>
+      await runTurn(turn, async (startRun) =>
         submissions.map(
           (submission, index) =>
             startRun(
@@ -236,7 +197,7 @@ export function useChatCompareTurn({
                 ...submission,
                 currentAttachments:
                   index === 0 ? submission.currentAttachments : withoutPreviews(submission.currentAttachments),
-                quiet: autoSummary || index > 0,
+                quiet: index > 0,
                 uiStates,
               },
               true,

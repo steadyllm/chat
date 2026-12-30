@@ -68,7 +68,6 @@ export function useChatSubmitStream({
   resumeGenerationActive,
   paneModels,
   board,
-  autoCompareSummary,
   runningTurns,
   setRunningTurns,
   setPaneFirstAnswers,
@@ -121,7 +120,6 @@ export function useChatSubmitStream({
   resumeGenerationActive?: boolean;
   paneModels: readonly string[];
   board: ChatPaneBoard | null;
-  autoCompareSummary: boolean;
   runningTurns: readonly RunningCompareTurn[];
   setRunningTurns: React.Dispatch<React.SetStateAction<readonly RunningCompareTurn[]>>;
   setPaneFirstAnswers: React.Dispatch<React.SetStateAction<ChatPaneFirstAnswers>>;
@@ -186,7 +184,6 @@ export function useChatSubmitStream({
     resumeGenerationActive,
     paneModels,
     board,
-    autoCompareSummary,
     runningTurns,
     setRunningTurns,
     setPaneFirstAnswers,

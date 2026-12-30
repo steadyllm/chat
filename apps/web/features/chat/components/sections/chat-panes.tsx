@@ -27,6 +27,17 @@ export type ChatPaneItem = {
   onStop?: () => void;
 };
 
+/** Buttons inside a message continue the window the message is in. */
+export function PaneUIBlockActions({ item, children }: { item: ChatPaneItem; children: React.ReactNode }) {
+  const { prefill } = useUIBlockActions();
+  const { live, onSend, ready } = item;
+  const actions = React.useMemo(
+    () => ({ ask: (text: string) => void onSend(text), prefill, busy: live || !ready }),
+    [live, onSend, prefill, ready],
+  );
+  return <UIBlockActionsProvider actions={actions}>{children}</UIBlockActionsProvider>;
+}
+
 function ChatPaneSection({
   item,
   menu,
@@ -46,13 +57,7 @@ function ChatPaneSection({
 }) {
   const t = useTranslations("chat.compare");
   const modelLabel = resolveModelOptionLabel(item.platformModelName);
-  // Buttons inside a message continue the window they are in.
-  const { prefill } = useUIBlockActions();
   const { live, onSend, ready } = item;
-  const uiBlockActions = React.useMemo(
-    () => ({ ask: (text: string) => void onSend(text), prefill, busy: live || !ready }),
-    [live, onSend, prefill, ready],
-  );
 
   return (
     <section
@@ -76,7 +81,7 @@ function ChatPaneSection({
         onShare={item.onShare}
         onToggleMaximized={onToggleMaximized}
       />
-      <UIBlockActionsProvider actions={uiBlockActions}>
+      <PaneUIBlockActions item={item}>
         {item.thread ? (
           // The usage figures take several lines in a narrow window.
           <ChatMessageThread {...item.thread} {...(maximized ? {} : { showLatency: false, showTokenUsage: false })} />
@@ -85,7 +90,7 @@ function ChatPaneSection({
             {t("emptyPane")}
           </div>
         )}
-      </UIBlockActionsProvider>
+      </PaneUIBlockActions>
       <ChatPaneInput
         modelLabel={modelLabel}
         live={live}

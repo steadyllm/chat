@@ -137,7 +137,6 @@ export function useChatMessageSubmit({
   resumeGenerationActive = false,
   paneModels,
   board,
-  autoCompareSummary,
   runningTurns,
   setRunningTurns,
   setPaneFirstAnswers,
@@ -199,7 +198,6 @@ export function useChatMessageSubmit({
   paneModels: readonly string[];
   // Set while the visible conversation is split into one window per model.
   board: ChatPaneBoard | null;
-  autoCompareSummary: boolean;
   runningTurns: readonly RunningCompareTurn[];
   setRunningTurns: React.Dispatch<React.SetStateAction<readonly RunningCompareTurn[]>>;
   setPaneFirstAnswers: React.Dispatch<React.SetStateAction<ChatPaneFirstAnswers>>;
@@ -328,7 +326,6 @@ export function useChatMessageSubmit({
       quiet = false,
       onRunStarted,
       onMessagesCreated,
-      onCompleted,
       onConcurrencyLimited,
     }: SubmitChatMessageInput) => {
       const requestedModel =
@@ -346,7 +343,8 @@ export function useChatMessageSubmit({
         target,
         followBranch,
         attachmentFallbackContent: t("attachmentOnlyContent"),
-        uploading,
+        // Files still uploading belong to the composer; messages from elsewhere do not wait for them.
+        uploading: uploading && resetComposer,
         maxFilesPerMessage,
         modelOptions,
         selectedPlatformModelName: requestedModel?.platformModelName ?? selectedPlatformModelName,
@@ -638,7 +636,6 @@ export function useChatMessageSubmit({
         });
 
         terminalResultReceived = true;
-        onCompleted?.(completed);
         const assistantMessageSucceeded = (completed.assistantMessage.status || "success") === "success";
         const completedBranchScope: BranchScope = {
           conversationScopeKey: targetConversationScopeKey,
@@ -1048,6 +1045,15 @@ export function useChatMessageSubmit({
         toast(t("compareWaitForAnswers"));
         return;
       }
+      if (uploading) return;
+      // Windows that wait for a free slot still send here after another chat was opened.
+      const target = conversationIDRef.current
+        ? {
+            conversationScopeKey: conversationScopeKeyRef.current,
+            conversationPublicID: conversationIDRef.current,
+            conversation: activeConversationRef.current,
+          }
+        : undefined;
       const submissions = board.panes.flatMap((pane): SubmitChatMessageInput[] => {
         const parentMessagePublicID = paneParentPublicID(board, pane);
         return parentMessagePublicID
@@ -1060,6 +1066,7 @@ export function useChatMessageSubmit({
                 branchReason: "default",
                 platformModelName: pane.platformModelName,
                 keepConversationModel: true,
+                target,
               },
             ]
           : [];
@@ -1069,7 +1076,7 @@ export function useChatMessageSubmit({
         return;
       }
       submissions[0].resetComposer = true;
-      await continuePanes({ submissions, autoSummary: autoCompareSummary });
+      await continuePanes(submissions);
       return;
     }
     if (compareRunning) {
@@ -1092,11 +1099,11 @@ export function useChatMessageSubmit({
       branchReason: "default",
     };
     if (paneModels.length > 1) {
-      await startCompareTurn({ submission, models: paneModels, autoSummary: autoCompareSummary });
+      await startCompareTurn({ submission, models: paneModels });
       return;
     }
     await submitMessage(submission);
-  }, [attachments, autoCompareSummary, board, boardBusy, compareRunning, continuePanes, currentLeafMessage?.publicID, draft, enqueueSubmission, paneModels, resumeGenerationActive, sending, startCompareTurn, submitMessage, t, visibleMessages]);
+  }, [attachments, board, boardBusy, compareRunning, continuePanes, currentLeafMessage?.publicID, draft, enqueueSubmission, paneModels, resumeGenerationActive, sending, startCompareTurn, submitMessage, t, uploading, visibleMessages]);
 
   // Continues one window's own thread; the others do not see the message.
   const onSendPaneMessage = React.useCallback(
@@ -1106,6 +1113,7 @@ export function useChatMessageSubmit({
       if (!content || pane.live || !parentMessagePublicID) {
         return false;
       }
+      let started = false;
       void submitMessage({
         content,
         currentAttachments: [],
@@ -1114,8 +1122,12 @@ export function useChatMessageSubmit({
         branchReason: "default",
         platformModelName: pane.platformModelName,
         keepConversationModel: true,
+        // Called before submitMessage first waits, so a refused message keeps its text.
+        onRunStarted: () => {
+          started = true;
+        },
       });
-      return true;
+      return started;
     },
     [board, submitMessage],
   );
@@ -1183,11 +1195,10 @@ export function useChatMessageSubmit({
       void startCompareTurn({
         submission,
         models: board.panes.map((pane) => pane.platformModelName),
-        autoSummary: autoCompareSummary,
       });
       return true;
     },
-    [autoCompareSummary, board, boardBusy, startCompareTurn, t],
+    [board, boardBusy, startCompareTurn, t],
   );
 
   const {

@@ -6,7 +6,6 @@ import * as React from "react";
 
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Switch } from "@/components/ui/switch";
 import { resolveModelOptionLabel } from "@/entities/model";
 import { ChatMessageThread, type ChatMessageThreadProps } from "@/features/chat/components/sections/chat-area";
 import {
@@ -28,8 +27,6 @@ export function ChatPaneSummary({
   busy,
   conversationTitle,
   threadProps,
-  autoSummary,
-  onAutoSummaryChange,
   onSummarize,
 }: {
   // null before the first message.
@@ -37,14 +34,11 @@ export function ChatPaneSummary({
   busy: boolean;
   conversationTitle: string;
   threadProps: ChatMessageThreadProps;
-  autoSummary: boolean;
-  onAutoSummaryChange: (enabled: boolean) => void;
   onSummarize: () => void;
 }) {
   const t = useTranslations("chat.compare");
   const tMessages = useTranslations("chat.messages");
   const locale = useLocale();
-  const switchID = React.useId();
   const contentRef = React.useRef<HTMLDivElement | null>(null);
   const [open, setOpen] = React.useState(false);
   const [viewed, setViewed] = React.useState({ index: 0, total: 0 });
@@ -92,13 +86,19 @@ export function ChatPaneSummary({
     });
   };
 
+  // The click asks for a summary. One that exists is shown first: writing another is billed again.
+  const onOpen = () => {
+    setOpen(true);
+    if (!newest && canSummarize) onSummarize();
+  };
+
   return (
     <>
       <Button
         type="button"
         variant="outline"
         className="h-8 shrink-0 gap-1.5 rounded-lg px-2.5 text-xs font-medium shadow-none"
-        onClick={() => setOpen(true)}
+        onClick={onOpen}
       >
         {newestLive ? (
           <LoaderCircle className="size-3.5 animate-spin" strokeWidth={1.8} aria-hidden="true" />
@@ -179,17 +179,6 @@ export function ChatPaneSummary({
               </Button>
             </div>
           )}
-
-          <label
-            htmlFor={switchID}
-            className="flex shrink-0 cursor-pointer items-center justify-between gap-3 border-t border-border/50 px-4 py-3"
-          >
-            <span className="min-w-0">
-              <span className="block text-xs font-medium text-foreground">{t("autoSummary")}</span>
-              <span className="block text-[11px] leading-4 text-muted-foreground">{t("autoSummaryDescription")}</span>
-            </span>
-            <Switch id={switchID} size="sm" checked={autoSummary} onCheckedChange={onAutoSummaryChange} />
-          </label>
         </SheetContent>
       </Sheet>
     </>

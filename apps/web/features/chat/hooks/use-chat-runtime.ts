@@ -127,7 +127,6 @@ export function useChatRuntime({
   resumingActivityLabel = "",
   collectUIStates,
   paneModels,
-  autoCompareSummary,
 }: {
   conversationID: string | null;
   resetToken: number;
@@ -169,7 +168,6 @@ export function useChatRuntime({
   collectUIStates?: (messages: readonly ChatAreaMessage[]) => MessageUIStateInput[];
   // The model of every window a new chat opens with; empty for an ordinary chat.
   paneModels: readonly string[];
-  autoCompareSummary: boolean;
 }) {
   const [showConversationLayout, setShowConversationLayout] = React.useState(false);
   const previousResetTokenRef = React.useRef(resetToken);
@@ -300,7 +298,6 @@ export function useChatRuntime({
     collectUIStates,
     paneModels,
     board,
-    autoCompareSummary,
     runningTurns,
     setRunningTurns,
     setPaneFirstAnswers,

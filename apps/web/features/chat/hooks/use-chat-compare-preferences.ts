@@ -6,7 +6,6 @@ import { replacePaneModel, resolvePaneModels } from "@/features/chat/model/chat-
 import type { ChatModelOption } from "@/features/chat/types/chat-runtime";
 import { isStringArray, parseJSON } from "@/shared/lib/type-guards";
 
-const AUTO_SUMMARY_STORAGE_KEY = "deeix-chat:compare-auto-summary:v1";
 const PICKED_MODELS_STORAGE_KEY = "deeix-chat:compare-models:v1";
 
 function readStorage(key: string): string | null {
@@ -38,17 +37,10 @@ export function useChatComparePreferences(
 ) {
   const { comparePaneCount } = useChatSession();
   const [pickedModels, setPickedModels] = React.useState<string[]>([]);
-  const [autoSummary, setAutoSummaryState] = React.useState(true);
 
   React.useEffect(() => {
-    setAutoSummaryState(readStorage(AUTO_SUMMARY_STORAGE_KEY) !== "off");
     const stored = parseJSON(readStorage(PICKED_MODELS_STORAGE_KEY) ?? "");
     if (isStringArray(stored)) setPickedModels(stored);
-  }, []);
-
-  const setAutoSummary = React.useCallback((enabled: boolean) => {
-    setAutoSummaryState(enabled);
-    writeStorage(AUTO_SUMMARY_STORAGE_KEY, enabled ? "on" : "off");
   }, []);
 
   const paneModels = React.useMemo(
@@ -64,5 +56,5 @@ export function useChatComparePreferences(
     },
     [paneModels, setSelectedPlatformModelName],
   );
-  return { paneCount: comparePaneCount, paneModels, setPaneModel, autoSummary, setAutoSummary };
+  return { paneCount: comparePaneCount, paneModels, setPaneModel };
 }

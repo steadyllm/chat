@@ -119,7 +119,7 @@ function firstAnswerColumns(siblings: ChatAreaMessage[]): ChatCompareColumn[] {
   for (const sibling of siblings) {
     const visited = new Set<string>();
     let root = sibling;
-    while (root.branchReason === "retry" && !visited.has(root.publicID)) {
+    while ((root.branchReason === "retry" || root.branchReason === "edit") && !visited.has(root.publicID)) {
       visited.add(root.publicID);
       const source = byPublicID.get(root.sourcePublicID?.trim() || "");
       if (!source) break;

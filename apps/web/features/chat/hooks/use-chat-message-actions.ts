@@ -28,7 +28,6 @@ import type {
   MessageBranchReason,
   MessageDTO,
   MessageUIStateInput,
-  SendMessageResult,
 } from "@/shared/api/conversation-types";
 import { resolveAccessToken } from "@/shared/auth/resolve-access-token";
 
@@ -63,7 +62,6 @@ export type SubmitChatMessageInput = {
   onRunStarted?: (runID: string) => void;
   // Asks the server for the message IDs before generation starts.
   onMessagesCreated?: (created: CreatedChatMessages) => void;
-  onCompleted?: (result: SendMessageResult) => void;
   // Handles "too many paid requests at once" instead of showing it; the run left nothing behind.
   onConcurrencyLimited?: () => void;
 };

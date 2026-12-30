@@ -28,7 +28,7 @@ import { ChatEmptyState } from "@/features/chat/components/sections/chat-empty";
 import { ChatInput } from "@/features/chat/components/sections/chat-input";
 import type { ChatPaneModelMenu } from "@/features/chat/components/sections/chat-pane-header";
 import { ChatPaneSummary } from "@/features/chat/components/sections/chat-pane-summary";
-import { type ChatPaneItem, ChatPanes } from "@/features/chat/components/sections/chat-panes";
+import { type ChatPaneItem, ChatPanes, PaneUIBlockActions } from "@/features/chat/components/sections/chat-panes";
 import { ChatScreenshotPreviewDialog } from "@/features/chat/components/sections/chat-screenshot-preview-dialog";
 import { TemporaryChatModeControl } from "@/features/chat/components/sections/chat-temporary-mode-control";
 import { useChatSession } from "@/features/chat/context/chat-session-context";
@@ -67,6 +67,7 @@ import {
   isCompareChatModel,
   isLiveMessage,
   paneBoardMessages,
+  paneOfMessage,
   paneParentPublicID,
   sharedMessageCount,
 } from "@/features/chat/model/chat-compare";
@@ -520,7 +521,6 @@ export function AppChatArea() {
     resumingRunID,
     collectUIStates: uiBlockState.collectTurnUIStates,
     paneModels: newChatPaneModels,
-    autoCompareSummary: compare.autoSummary,
   });
   const onSummarizeAllPanes = React.useCallback(() => void onSummarizePanes(), [onSummarizePanes]);
   const generating = sending;
@@ -815,12 +815,17 @@ export function AppChatArea() {
   const uiBlockActions = React.useMemo(
     () => ({
       ask: (text: string) => {
+        // Outside the windows, as in a summary, there is no single thread to continue.
+        if (board && !temporaryMode) {
+          prefillComposer(text);
+          return;
+        }
         void (temporaryMode ? sendTemporaryText(text) : onSendText(text));
       },
       prefill: prefillComposer,
       busy: composerSending,
     }),
-    [composerSending, onSendText, prefillComposer, sendTemporaryText, temporaryMode],
+    [board, composerSending, onSendText, prefillComposer, sendTemporaryText, temporaryMode],
   );
   const composerConversationMode = temporaryMode ? temporaryRuntime.messages.length > 0 : isConversationMode;
   const composerLoading =
@@ -995,6 +1000,9 @@ export function AppChatArea() {
         onModelChange: (next) => compare.setPaneModel(index, next),
         onSend: () => false,
       }));
+  // A block opened beside the windows still answers the one it came from.
+  const blockPaneKey = board && activeBlockMessage ? paneOfMessage(board, activeBlockMessage.publicID)?.key : undefined;
+  const blockPaneItem = blockPaneKey ? paneItems.find((item) => item.key === blockPaneKey) : undefined;
   const paneModelMenu: ChatPaneModelMenu = {
     modelOptions: paneModelOptions,
     modelOptionPolicy,
@@ -1071,8 +1079,6 @@ export function AppChatArea() {
                           busy={composerSending}
                           conversationTitle={activeConversationTitle}
                           threadProps={paneThreadProps}
-                          autoSummary={compare.autoSummary}
-                          onAutoSummaryChange={compare.setAutoSummary}
                           onSummarize={onSummarizeAllPanes}
                         />
                         {modeControl}
@@ -1128,7 +1134,13 @@ export function AppChatArea() {
 
           <ChatArtifactWorkspace
             artifact={artifactWorkspace.activeArtifact}
-            blockPanel={blockPanel}
+            blockPanel={
+              blockPanel && blockPaneItem ? (
+                <PaneUIBlockActions item={blockPaneItem}>{blockPanel}</PaneUIBlockActions>
+              ) : (
+                blockPanel
+              )
+            }
             artifacts={artifactWorkspace.artifacts}
             isInlineViewport={artifactWorkspace.isInlineViewport}
             onArtifactChange={artifactWorkspace.selectArtifact}
