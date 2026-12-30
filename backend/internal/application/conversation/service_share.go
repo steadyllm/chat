@@ -89,17 +89,17 @@ func (s *Service) GetConversationShare(ctx context.Context, userID uint, convers
 	return toConversationShareResult(share), nil
 }
 
-// CreateConversationShare 创建公开快照，默认包含会话全部分支消息。
-func (s *Service) CreateConversationShare(ctx context.Context, userID uint, conversationPublicID string, defaultMessagePublicIDs []string) (*ConversationShareResult, error) {
-	return s.createConversationShare(ctx, userID, conversationPublicID, defaultMessagePublicIDs, false)
+// CreateConversationShare 创建公开快照，默认包含会话全部分支消息；onlyDefaultMessages 时只包含默认展示的消息。
+func (s *Service) CreateConversationShare(ctx context.Context, userID uint, conversationPublicID string, defaultMessagePublicIDs []string, onlyDefaultMessages bool) (*ConversationShareResult, error) {
+	return s.createConversationShare(ctx, userID, conversationPublicID, defaultMessagePublicIDs, onlyDefaultMessages, false)
 }
 
 // RegenerateConversationShare 关闭旧链接并生成新的公开快照。
-func (s *Service) RegenerateConversationShare(ctx context.Context, userID uint, conversationPublicID string, defaultMessagePublicIDs []string) (*ConversationShareResult, error) {
-	return s.createConversationShare(ctx, userID, conversationPublicID, defaultMessagePublicIDs, true)
+func (s *Service) RegenerateConversationShare(ctx context.Context, userID uint, conversationPublicID string, defaultMessagePublicIDs []string, onlyDefaultMessages bool) (*ConversationShareResult, error) {
+	return s.createConversationShare(ctx, userID, conversationPublicID, defaultMessagePublicIDs, onlyDefaultMessages, true)
 }
 
-func (s *Service) createConversationShare(ctx context.Context, userID uint, conversationPublicID string, defaultMessagePublicIDs []string, regenerated bool) (*ConversationShareResult, error) {
+func (s *Service) createConversationShare(ctx context.Context, userID uint, conversationPublicID string, defaultMessagePublicIDs []string, onlyDefaultMessages bool, regenerated bool) (*ConversationShareResult, error) {
 	conversation, err := s.repo.GetConversationByPublicID(ctx, strings.TrimSpace(conversationPublicID), userID)
 	if err != nil {
 		return nil, ErrConversationNotFound
@@ -108,6 +108,9 @@ func (s *Service) createConversationShare(ctx context.Context, userID uint, conv
 	messageIDs, defaultMessageIDs, err := s.resolveShareMessageIDs(ctx, conversation.ID, defaultMessagePublicIDs)
 	if err != nil {
 		return nil, err
+	}
+	if onlyDefaultMessages {
+		messageIDs = defaultMessageIDs
 	}
 	if len(messageIDs) == 0 {
 		return nil, ErrInvalidConversationShare

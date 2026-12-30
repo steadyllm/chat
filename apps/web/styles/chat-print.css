@@ -1,0 +1,49 @@
+/* The copy of an answer that features/chat/utils/print-answer.ts hands to the print dialog. */
+.chat-print-root {
+  display: none;
+}
+
+@media print {
+  @page {
+    margin: 16mm;
+  }
+
+  html.chat-printing,
+  html.chat-printing body {
+    height: auto !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+
+  html.chat-printing body > :not(.chat-print-root) {
+    display: none !important;
+  }
+
+  html.chat-printing .chat-print-root {
+    display: block;
+    color: #111;
+    font-size: 14px;
+  }
+
+  .chat-print-root > h1 {
+    margin: 0 0 4px;
+    font-size: 20px;
+    font-weight: 600;
+  }
+
+  .chat-print-root > p {
+    margin: 0 0 20px;
+    color: #666;
+    font-size: 12px;
+  }
+
+  .chat-print-root * {
+    max-height: none !important;
+    overflow: visible !important;
+    content-visibility: visible !important;
+  }
+
+  .chat-print-root pre {
+    white-space: pre-wrap;
+  }
+}

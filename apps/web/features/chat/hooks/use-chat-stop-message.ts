@@ -8,6 +8,7 @@ import {
   findLastVisibleActiveStream,
   findVisibleActiveStreamByRunID,
 } from "@/features/chat/model/message-submit-branching";
+import { type ChatPaneBoard, isLiveMessage, paneBoardMessages } from "@/features/chat/model/chat-compare";
 import type { ChatAreaMessage } from "@/features/chat/types/messages";
 import { cancelMessageGeneration } from "@/shared/api/conversation";
 import { resolveAccessToken } from "@/shared/auth/resolve-access-token";
@@ -18,6 +19,7 @@ const GENERATION_CANCEL_SETTLEMENT_TIMEOUT_MS = 25_000;
 export function useChatStopMessage({
   activeStreamsRef,
   stopCompareTurn,
+  board,
   currentLeafMessage,
   conversationScopeKeyRef,
   visibleBranchScopePathRef,
@@ -27,6 +29,8 @@ export function useChatStopMessage({
   activeStreamsRef: React.RefObject<Map<string, ActiveStream>>;
   // Ends the visible compare turn and returns its run IDs; empty when none is running.
   stopCompareTurn: () => string[];
+  // The windows of the visible conversation; stopping ends every run in them.
+  board: ChatPaneBoard | null;
   currentLeafMessage: ChatAreaMessage | null;
   conversationScopeKeyRef: React.RefObject<string>;
   visibleBranchScopePathRef: React.RefObject<string[]>;
@@ -86,15 +90,45 @@ export function useChatStopMessage({
     [activeStreamsRef, conversationScopeKeyRef, reload, visibleBranchScopePathRef, visibleMessagesRef],
   );
 
-  return React.useCallback(() => {
-    const compareStreams = stopCompareTurn()
-      .map((runID) => activeStreamsRef.current.get(runID))
-      .filter((active) => active !== undefined);
-    if (compareStreams.length > 0) {
-      for (const active of compareStreams) {
-        cancelStream(active);
+  const cancelServerRuns = React.useCallback(
+    async (runIDs: readonly string[]) => {
+      const token = await resolveAccessToken();
+      if (!token) {
+        return;
       }
-      return true;
+      await Promise.allSettled(runIDs.map((runID) => cancelMessageGeneration(token, runID)));
+      reload();
+    },
+    [reload],
+  );
+
+  /** Stops the given runs, including those this page only follows after a reload. */
+  const onStopRuns = React.useCallback(
+    (runIDs: ReadonlyArray<string | undefined>) => {
+      const unique = Array.from(new Set(runIDs.map((runID) => runID?.trim() || "").filter(Boolean)));
+      const detached: string[] = [];
+      for (const runID of unique) {
+        const active = activeStreamsRef.current.get(runID);
+        if (active) {
+          cancelStream(active);
+        } else {
+          detached.push(runID);
+        }
+      }
+      if (detached.length > 0) {
+        void cancelServerRuns(detached);
+      }
+      return unique.length > 0;
+    },
+    [activeStreamsRef, cancelServerRuns, cancelStream],
+  );
+
+  const onStopMessage = React.useCallback(() => {
+    // A finished run of the turn has no stream any more and must not be cancelled again.
+    const turnRunIDs = stopCompareTurn().filter((runID) => activeStreamsRef.current.has(runID));
+    const paneRunIDs = board ? paneBoardMessages(board).filter(isLiveMessage).map((message) => message.runID) : [];
+    if (board || turnRunIDs.length > 0) {
+      return onStopRuns([...turnRunIDs, ...paneRunIDs]);
     }
     const visibleRunID = currentLeafMessage?.runID?.trim() || "";
     const visibleRunPending = Boolean(
@@ -111,13 +145,7 @@ export function useChatStopMessage({
       visibleMessagesRef.current,
     );
     if (!visibleActive && visibleRunPending) {
-      void resolveAccessToken().then(async (token) => {
-        if (!token) {
-          return;
-        }
-        await cancelMessageGeneration(token, visibleRunID).catch((): undefined => undefined);
-        reload();
-      });
+      void cancelServerRuns([visibleRunID]);
       return true;
     }
     const active =
@@ -135,15 +163,19 @@ export function useChatStopMessage({
     return true;
   }, [
     activeStreamsRef,
+    board,
+    cancelServerRuns,
     cancelStream,
     conversationScopeKeyRef,
     currentLeafMessage?.isPending,
     currentLeafMessage?.isStreaming,
     currentLeafMessage?.runID,
     currentLeafMessage?.status,
-    reload,
+    onStopRuns,
     stopCompareTurn,
     visibleBranchScopePathRef,
     visibleMessagesRef,
   ]);
+
+  return { onStopMessage, onStopRuns };
 }

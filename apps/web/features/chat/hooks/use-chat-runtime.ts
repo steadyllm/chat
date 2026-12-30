@@ -2,8 +2,9 @@
 
 import * as React from "react";
 import { useChatBranchState } from "@/features/chat/hooks/use-chat-branch-state";
+import { type RunningCompareTurn, runningTurnIn } from "@/features/chat/hooks/use-chat-compare-turn";
 import { useChatSubmitStream } from "@/features/chat/hooks/use-chat-submit-stream";
-import { buildCompareTurns } from "@/features/chat/model/chat-compare";
+import { buildPaneBoard, type ChatPaneFirstAnswers, isCompareChatModel } from "@/features/chat/model/chat-compare";
 import type { ChatModelOption, PendingAttachment, PendingExchangeMap } from "@/features/chat/types/chat-runtime";
 import type { ChatAreaMessage } from "@/features/chat/types/messages";
 import type {
@@ -125,8 +126,7 @@ export function useChatRuntime({
   resumingRunID = "",
   resumingActivityLabel = "",
   collectUIStates,
-  compareModels,
-  autoCompareSummary,
+  paneModels,
 }: {
   conversationID: string | null;
   resetToken: number;
@@ -166,9 +166,8 @@ export function useChatRuntime({
   resumingActivityLabel?: string;
   // Interactive component state on the branch being continued, attached to chat turns.
   collectUIStates?: (messages: readonly ChatAreaMessage[]) => MessageUIStateInput[];
-  // Other models that answer each new message next to the selected one.
-  compareModels: string[];
-  autoCompareSummary: boolean;
+  // The model of every window a new chat opens with; empty for an ordinary chat.
+  paneModels: readonly string[];
 }) {
   const [showConversationLayout, setShowConversationLayout] = React.useState(false);
   const previousResetTokenRef = React.useRef(resetToken);
@@ -211,6 +210,44 @@ export function useChatRuntime({
           message.status?.trim().toLowerCase() === "pending"),
     );
   }, [branchState.visibleMessages, resumingRunID]);
+
+  const [runningTurns, setRunningTurns] = React.useState<readonly RunningCompareTurn[]>([]);
+  const [paneFirstAnswers, setPaneFirstAnswers] = React.useState<ChatPaneFirstAnswers>({});
+  // The model picked in a window's header since its last answer, by window key.
+  const [pickedPaneModels, setPickedPaneModels] = React.useState<Readonly<Record<string, string>>>({});
+  const { branchSelections, combinedMessages, visibleMessages } = branchState;
+  const runningTurn = runningTurnIn(runningTurns, conversationScopeKey);
+  const messageBoard = React.useMemo(() => {
+    // A turn that is still being created must not split a conversation opened in the meantime.
+    const shown = visibleMessages.some((message) => runningTurn?.runIDs.has(message.runID?.trim() || ""));
+    return buildPaneBoard({
+      combinedMessages,
+      visibleMessages,
+      branchSelections,
+      firstAnswers: paneFirstAnswers,
+      plannedModels: shown ? runningTurn?.plannedModels : undefined,
+    });
+  }, [branchSelections, combinedMessages, paneFirstAnswers, runningTurn, visibleMessages]);
+  const board = React.useMemo(() => {
+    if (!messageBoard) {
+      return null;
+    }
+    const chatModels = modelOptions.filter(isCompareChatModel).map((item) => item.platformModelName);
+    const resolveModel = (platformModelName: string) =>
+      [platformModelName, selectedPlatformModelName].find((name) => chatModels.includes(name)) ??
+      chatModels[0] ??
+      platformModelName;
+    return {
+      ...messageBoard,
+      panes: messageBoard.panes.map((pane) => ({
+        ...pane,
+        platformModelName: resolveModel(pickedPaneModels[pane.key] ?? pane.platformModelName),
+      })),
+    };
+  }, [messageBoard, modelOptions, pickedPaneModels, selectedPlatformModelName]);
+  const onPaneModelChange = React.useCallback((paneKey: string, platformModelName: string) => {
+    setPickedPaneModels((current) => ({ ...current, [paneKey]: platformModelName }));
+  }, []);
 
   const submitState = useChatSubmitStream({
     conversationID,
@@ -259,14 +296,12 @@ export function useChatRuntime({
     onConversationRunStarted,
     resumeGenerationActive: visibleResumeGenerationActive,
     collectUIStates,
-    compareModels,
-    autoCompareSummary,
+    paneModels,
+    board,
+    runningTurns,
+    setRunningTurns,
+    setPaneFirstAnswers,
   });
-
-  const compareTurns = React.useMemo(
-    () => buildCompareTurns(branchState.combinedMessages, branchState.visibleMessages),
-    [branchState.combinedMessages, branchState.visibleMessages],
-  );
 
   React.useEffect(() => {
     if (branchState.visibleMessageCount > 0) {
@@ -287,9 +322,11 @@ export function useChatRuntime({
   }, [resetToken]);
 
   return {
-    compareTurns,
-    onSelectMessageBranch: submitState.onSelectMessageBranch,
-    onSummarizeCompareTurn: submitState.onSummarizeCompareTurn,
+    board,
+    onPaneModelChange,
+    onSendPaneMessage: submitState.onSendPaneMessage,
+    onStopPane: submitState.onStopPane,
+    onSummarizePanes: submitState.onSummarizePanes,
     currentLeafMessage: branchState.currentLeafMessage,
     onCycleMessageBranch: submitState.onCycleMessageBranch,
     onEditAssistantMessage: submitState.onEditAssistantMessage,
@@ -306,7 +343,7 @@ export function useChatRuntime({
     onEditQueuedMessage: submitState.onEditQueuedMessage,
     onGuideQueuedMessage: submitState.onGuideQueuedMessage,
     queuedMessages: submitState.queuedMessages,
-    sending: submitState.sending || visibleResumeGenerationActive,
+    sending: submitState.sending || (!board && visibleResumeGenerationActive),
     visibleMessageCount: branchState.visibleMessageCount,
     visibleMessages: branchState.visibleMessages,
     isConversationMode: showConversationLayout || branchState.visibleMessageCount > 0,

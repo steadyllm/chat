@@ -706,7 +706,8 @@
       "google": "Google 原生工具"
     },
     "output": "输出形式",
-    "advancedOptions": "高级参数配置"
+    "advancedOptions": "高级参数配置",
+    "paneBroadcastPlaceholder": "发送给全部 {count} 个窗口"
   },
   "modelPicker": {
     "selectModel": "选择模型",
@@ -1192,20 +1193,25 @@
   "compare": {
     "paneCount": "同屏数量",
     "panes": "{count, plural, =1 {单个模型回答} other {# 个模型同屏}}",
-    "paneModels": "由 {models} 同时回答，每个模型分别计费。点输入框里的同屏按钮可以换模型。",
     "modelSeparator": "、",
-    "fewerModels": "当前只有 {count} 个可用的对话模型。",
-    "title": "多模型同屏",
-    "enabled": "{count} 个模型同屏回答",
-    "description": "每条消息由 {model} 和下面选中的模型（最多 {limit} 个）同时回答，各模型分别计费。",
-    "search": "搜索模型",
-    "empty": "没有匹配的模型",
-    "limit": "最多再选 {limit} 个模型",
-    "autoSummary": "自动总结",
-    "autoSummaryDescription": "全部答完后由当前模型汇总一次，单独计费",
-    "summary": "总结",
     "summarize": "总结这些回答",
-    "continueFrom": "从此回答继续",
-    "current": "后续对话基于此"
+    "emptyPane": "在上方选择模型，在下方输入框提问",
+    "sharePane": "分享此窗口",
+    "maximizePane": "最大化",
+    "restorePane": "还原",
+    "stopPane": "停止此窗口",
+    "paneInputPlaceholder": "发送单独的消息…",
+    "paneInputWaiting": "先在下方向全部窗口提问，之后可单独对话",
+    "paneInputLabel": "单独发送给 {model}",
+    "summaryTitle": "总结和比较",
+    "summaryDescription": "汇总各窗口最新的回答，列出一致和不同的地方。由第一个窗口的模型完成，单独计费。",
+    "summarizing": "正在总结",
+    "summaryReady": "总结已完成",
+    "summaryEmpty": "把各窗口最新的回答汇总成一份总结。",
+    "summaryUnavailable": "至少有两个窗口答完后，才能总结。",
+    "copySummary": "复制",
+    "exportPDF": "导出 PDF",
+    "summarizeAgain": "重新总结",
+    "summarizeNew": "有新回答，重新总结"
   }
 }

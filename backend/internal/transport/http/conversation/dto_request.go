@@ -77,6 +77,8 @@ type SetConversationArchiveRequest struct {
 // CreateConversationShareRequest 创建会话公开分享请求。
 type CreateConversationShareRequest struct {
 	DefaultMessagePublicIDs []string `json:"defaultMessagePublicIDs,omitempty" binding:"max=1000"`
+	// OnlyDefaultMessages 为 true 时快照只包含 defaultMessagePublicIDs，不带其他分支（分享同屏中的单个窗口）。
+	OnlyDefaultMessages bool `json:"onlyDefaultMessages,omitempty"`
 }
 
 // RevokeConversationSharesRequest 批量关闭会话公开分享请求。
@@ -128,7 +130,7 @@ type SendMessageRequest struct {
 	ParentMessagePublicID   string         `json:"parentMessagePublicID,omitempty" binding:"omitempty,max=32"`
 	SourceMessagePublicID   string         `json:"sourceMessagePublicID,omitempty" binding:"omitempty,max=32"`
 	BranchReason            string         `json:"branchReason,omitempty" binding:"omitempty,oneof=default retry edit compare summary"`
-	// CompareAnswerPublicIDs 仅用于 branchReason=summary：要总结的回答 public_id，须同属一条用户消息，至少两个。
+	// CompareAnswerPublicIDs 仅用于 branchReason=summary：要总结的回答 public_id，须属于同一会话，至少两个。
 	CompareAnswerPublicIDs []string `json:"compareAnswerPublicIDs,omitempty" binding:"max=8,dive,required,max=32"`
 	// KeepConversationModel 为 true 时本轮使用的模型不写回会话的当前模型。
 	KeepConversationModel bool `json:"keepConversationModel,omitempty"`

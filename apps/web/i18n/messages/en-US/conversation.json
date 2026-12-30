@@ -33,6 +33,9 @@
     "copyAndClose": "Copy and close",
     "creating": "Creating",
     "createLink": "Create",
-    "snapshotMessages": "{title} - {count} snapshot messages"
+    "snapshotMessages": "{title} - {count} snapshot messages",
+    "paneTitle": "Share this window",
+    "paneNotice": "The link shows only this window's messages.",
+    "paneOtherShare": "This link was created earlier and may show something else. Regenerate it to share this window; the old link stops working."
   }
 }

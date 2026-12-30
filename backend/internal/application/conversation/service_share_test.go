@@ -123,7 +123,7 @@ func (s *conversationShareSchemaRepositoryStub) ReplaceActiveConversationShare(_
 func TestCreateConversationShareMapsRepositorySchemaError(t *testing.T) {
 	service := &Service{repo: &conversationShareSchemaRepositoryStub{}}
 
-	_, err := service.CreateConversationShare(context.Background(), 1, "conversation_1", nil)
+	_, err := service.CreateConversationShare(context.Background(), 1, "conversation_1", nil, false)
 	if !errors.Is(err, ErrConversationShareSchemaOutdated) {
 		t.Fatalf("CreateConversationShare() error = %v, want ErrConversationShareSchemaOutdated", err)
 	}
@@ -169,5 +169,43 @@ func TestCloneSharedMessagePreservesReasoningContent(t *testing.T) {
 	}
 	if len(repo.created) != 1 || repo.created[0].ReasoningContent != "历史推理内容" {
 		t.Fatalf("persisted row lost reasoning content: %#v", repo.created)
+	}
+}
+
+type conversationShareSnapshotRepositoryStub struct {
+	repository.ConversationRepository
+	saved *model.ConversationShare
+}
+
+func (s *conversationShareSnapshotRepositoryStub) GetConversationByPublicID(context.Context, string, uint) (*model.Conversation, error) {
+	return &model.Conversation{ID: 1, UserID: 1, PublicID: "conversation_1"}, nil
+}
+
+func (s *conversationShareSnapshotRepositoryStub) ListMessagesForShare(context.Context, uint, []string) ([]model.Message, error) {
+	return []model.Message{
+		{ID: 1, PublicID: "u1", Role: "user"},
+		{ID: 2, PublicID: "a1", ParentPublicID: "u1", Role: "assistant"},
+		{ID: 3, PublicID: "a2", ParentPublicID: "u1", Role: "assistant", BranchReason: branchReasonCompare},
+	}, nil
+}
+
+func (s *conversationShareSnapshotRepositoryStub) ReplaceActiveConversationShare(_ context.Context, share *model.ConversationShare) error {
+	s.saved = share
+	return nil
+}
+
+func TestCreateConversationShareCanLeaveOutOtherPanes(t *testing.T) {
+	for _, test := range []struct {
+		only bool
+		want string
+	}{{true, `["u1","a1"]`}, {false, `["u1","a1","a2"]`}} {
+		repo := &conversationShareSnapshotRepositoryStub{}
+		service := &Service{repo: repo}
+		if _, err := service.CreateConversationShare(t.Context(), 1, "conversation_1", []string{"u1", "a1"}, test.only); err != nil {
+			t.Fatalf("CreateConversationShare() error = %v", err)
+		}
+		if repo.saved.MessageIDsJSON != test.want || repo.saved.DefaultMessageIDsJSON != `["u1","a1"]` {
+			t.Errorf("only=%v: snapshot = %s, default = %s", test.only, repo.saved.MessageIDsJSON, repo.saved.DefaultMessageIDsJSON)
+		}
 	}
 }

@@ -23,12 +23,21 @@ func (s *compareRepositoryStub) GetMessageByPublicID(_ context.Context, conversa
 	return &message, nil
 }
 
+func (s *compareRepositoryStub) GetMessageByID(_ context.Context, conversationID uint, messageID uint) (*model.Message, error) {
+	for _, message := range s.messages {
+		if message.ID == messageID && message.ConversationID == conversationID {
+			return &message, nil
+		}
+	}
+	return nil, repository.ErrNotFound
+}
+
 func (s *compareRepositoryStub) ListConversationRunsByRunIDs(context.Context, uint, uint, []string) ([]model.Run, error) {
 	return []model.Run{{RunID: "run_a", PlatformModelName: "model-a"}, {RunID: "run_b", PlatformModelName: "model-b"}}, nil
 }
 
 func newCompareFixture() *compareRepositoryStub {
-	userID, otherUserID := uint(10), uint(20)
+	userID, otherUserID, sameTextUserID, missingUserID := uint(10), uint(20), uint(21), uint(99)
 	answer := func(id uint, publicID string, runID string, parent *uint, reason string, status string, content string) model.Message {
 		return model.Message{ID: id, ConversationID: 1, UserID: 2, PublicID: publicID, RunID: runID, Role: "assistant", ParentMessageID: parent, BranchReason: reason, Status: status, Content: content}
 	}
@@ -39,6 +48,10 @@ func newCompareFixture() *compareRepositoryStub {
 		"failed":  answer(13, "failed", "run_c", &userID, "compare", "error", ""),
 		"summary": answer(14, "summary", "run_d", &userID, "summary", "success", "old summary"),
 		"other":   answer(15, "other", "run_e", &otherUserID, "default", "success", "another turn"),
+		"pane":    answer(16, "pane", "run_f", &sameTextUserID, "default", "success", "pane answer"),
+		"orphan":  answer(17, "orphan", "run_g", &missingUserID, "default", "success", "orphan answer"),
+		"user2":   {ID: otherUserID, ConversationID: 1, UserID: 2, PublicID: "user2", Role: "user", Status: "success", Content: "follow-up"},
+		"user3":   {ID: sameTextUserID, ConversationID: 1, UserID: 2, PublicID: "user3", Role: "user", Status: "success", Content: "question"},
 	}}
 }
 
@@ -53,12 +66,21 @@ func TestCompareSummaryBranchLoadsAnswersOfTheSameTurn(t *testing.T) {
 		t.Fatalf("resolveCompareAnswers() = %+v, %v", answers, err)
 	}
 
+	// 各窗口独立续聊：回答可以来自别的用户消息，提问不同时带上原问题。
+	answers, err = service.resolveCompareAnswers(t.Context(), 1, 2, branchReasonSummary, branch, []string{"a", "pane", "other"})
+	if err != nil || len(answers) != 3 || answers[1].Question != "" || answers[2].Question != "follow-up" {
+		t.Fatalf("answers of other panes = %+v, %v", answers, err)
+	}
+	if items := formatCompareAnswerContext(answers); !strings.Contains(items[2], "<question>follow-up</question>another turn") || strings.Contains(items[1], "<question>") {
+		t.Fatalf("unexpected answer context: %v", items)
+	}
+
 	for name, ids := range map[string][]string{
 		"single answer":   {"a"},
 		"duplicate only":  {"a", "a"},
 		"failed answer":   {"a", "failed"},
 		"summary message": {"a", "summary"},
-		"another turn":    {"a", "other"},
+		"no question":     {"a", "orphan"},
 		"unknown":         {"a", "missing"},
 		"user message":    {"a", "user"},
 	} {

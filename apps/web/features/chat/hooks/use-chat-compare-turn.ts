@@ -5,8 +5,8 @@ import type {
   CreatedChatMessages,
   SubmitChatMessageInput,
 } from "@/features/chat/hooks/use-chat-message-actions";
-import { MIN_SUMMARY_ANSWERS } from "@/features/chat/model/chat-compare";
-import type { MessageUIStateInput, SendMessageResult } from "@/shared/api/conversation-types";
+import type { PendingAttachment } from "@/features/chat/types/chat-runtime";
+import type { MessageUIStateInput } from "@/shared/api/conversation-types";
 
 // How long a run waits for one of the user's paid request slots. The slot can outlive the previous
 // answer, because the chat title and labels are generated right after it, and other chats may hold slots.
@@ -14,58 +14,67 @@ const SLOT_RETRY_MIN_MS = 1_500;
 const SLOT_RETRY_MAX_MS = 10_000;
 const SLOT_WAIT_LIMIT_MS = 5 * 60_000;
 
-type RunningCompareTurn = {
+export type RunningCompareTurn = {
   // null until the server created the messages; the turn then belongs to whichever chat is open.
   conversationScopeKey: string | null;
+  // The model of every pane while the first answers are being created; empty for later messages.
+  plannedModels: readonly string[];
   runIDs: Set<string>;
   stopped: boolean;
 };
 
 type CompareRunOutcome = {
-  result: SendMessageResult | null;
   concurrencyLimited: boolean;
 };
 
-function summarizableAnswerID(result: SendMessageResult | null): string | null {
-  const answer = result?.assistantMessage;
-  if (!answer?.content.trim()) {
-    return null;
-  }
-  const status = answer.status || "success";
-  return status === "success" || status === "interrupted" ? answer.publicID : null;
+type CompareRun = {
+  // Sends the same request again, for a run that found no free slot.
+  input: SubmitChatMessageInput;
+  finished: Promise<CompareRunOutcome>;
+};
+
+export function runningTurnIn(
+  turns: readonly RunningCompareTurn[],
+  conversationScopeKey: string,
+): RunningCompareTurn | undefined {
+  return turns.find((turn) => turn.conversationScopeKey === null || turn.conversationScopeKey === conversationScopeKey);
+}
+
+function withoutPreviews(attachments: PendingAttachment[]): PendingAttachment[] {
+  return attachments.map((item) => ({ ...item, previewURL: undefined }));
 }
 
 /**
- * Runs one message through several models and then summarizes the answers. The first model creates
- * the user message; the others answer that same message as siblings, so each run streams, bills and
- * fails on its own.
+ * Runs one message through the model of every pane. The first message of a chat is shared: the
+ * first model creates it and the others answer that same message as siblings. Later messages are
+ * sent once per pane, each continuing its own thread. Every run streams, bills and fails on its own.
  */
 export function useChatCompareTurn({
-  collectVisibleUIStates,
+  collectUIStates,
   conversationScopeKey,
+  runningTurns,
+  setRunningTurns,
   submitMessage,
 }: {
-  collectVisibleUIStates: () => MessageUIStateInput[] | undefined;
+  collectUIStates: () => MessageUIStateInput[] | undefined;
   conversationScopeKey: string;
+  runningTurns: readonly RunningCompareTurn[];
+  setRunningTurns: React.Dispatch<React.SetStateAction<readonly RunningCompareTurn[]>>;
   submitMessage: (input: SubmitChatMessageInput) => Promise<boolean>;
 }) {
-  const [runningTurns, setRunningTurns] = React.useState<readonly RunningCompareTurn[]>([]);
-
-  const startCompareTurn = React.useCallback(
-    async ({
-      submission,
-      extraModels,
-      autoSummary,
-    }: {
-      submission: SubmitChatMessageInput;
-      extraModels: readonly string[];
-      autoSummary: boolean;
-    }) => {
-      const turn: RunningCompareTurn = { conversationScopeKey: null, runIDs: new Set(), stopped: false };
+  const runTurn = React.useCallback(
+    async (
+      turn: RunningCompareTurn,
+      startRuns: (
+        startRun: (input: SubmitChatMessageInput, handleLimit?: boolean) => {
+          created: Promise<CreatedChatMessages | null>;
+          run: CompareRun;
+        },
+      ) => Promise<CompareRun[]>,
+    ) => {
       setRunningTurns((current) => [...current, turn]);
-
       const startRun = (input: SubmitChatMessageInput, handleLimit = false) => {
-        const outcome: CompareRunOutcome = { result: null, concurrencyLimited: false };
+        const outcome: CompareRunOutcome = { concurrencyLimited: false };
         let resolveCreated: (created: CreatedChatMessages | null) => void = () => undefined;
         const created = new Promise<CreatedChatMessages | null>((resolve) => {
           resolveCreated = resolve;
@@ -74,9 +83,6 @@ export function useChatCompareTurn({
           ...input,
           onRunStarted: (runID) => turn.runIDs.add(runID),
           onMessagesCreated: resolveCreated,
-          onCompleted: (result) => {
-            outcome.result = result;
-          },
           onConcurrencyLimited: handleLimit
             ? () => {
                 outcome.concurrencyLimited = true;
@@ -86,91 +92,123 @@ export function useChatCompareTurn({
           resolveCreated(null);
           return outcome;
         });
-        return { created, finished };
+        return { created, run: { input, finished } };
+      };
+      // Waits for a free slot; the last attempt shows the limit like any other failed message.
+      const runWhenSlotIsFree = async (input: SubmitChatMessageInput) => {
+        const deadline = Date.now() + SLOT_WAIT_LIMIT_MS;
+        for (let delay = SLOT_RETRY_MIN_MS; ; delay = Math.min(delay * 1.5, SLOT_RETRY_MAX_MS)) {
+          const outcome = await startRun(input, Date.now() < deadline).run.finished;
+          if (!outcome.concurrencyLimited) return outcome;
+          await new Promise((resolve) => window.setTimeout(resolve, delay));
+          if (turn.stopped) return outcome;
+        }
       };
 
       try {
-        // Later runs can start after the user opened another chat, so the state is taken once, now.
-        const uiStates = collectVisibleUIStates();
-        const first = startRun({ ...submission, uiStates, quiet: autoSummary });
-        const created = await first.created;
-        if (!created) {
-          return;
-        }
-        turn.conversationScopeKey = created.target.conversationScopeKey;
-        // The state holds the same object; a new array publishes the scope change.
-        setRunningTurns((current) => [...current]);
-
-        // The first run owns the composer's attachments; the copies must not release their previews.
-        const sibling: SubmitChatMessageInput = {
-          content: submission.content,
-          currentAttachments: submission.currentAttachments.map((item) => ({ ...item, previewURL: undefined })),
-          resetComposer: false,
-          parentMessagePublicID: created.userPublicID,
-          sourceMessagePublicID: created.assistantPublicID,
-          target: created.target,
-          keepConversationModel: true,
-          uiStates,
-        };
-        const startSibling = (input: Partial<SubmitChatMessageInput>, handleLimit = true) =>
-          startRun({ ...sibling, ...input }, handleLimit);
-        // Waits for a free slot; the last attempt shows the limit like any other failed message.
-        const runWhenSlotIsFree = async (input: Partial<SubmitChatMessageInput>) => {
-          const deadline = Date.now() + SLOT_WAIT_LIMIT_MS;
-          for (let delay = SLOT_RETRY_MIN_MS; ; delay = Math.min(delay * 1.5, SLOT_RETRY_MAX_MS)) {
-            const outcome = await startSibling(input, Date.now() < deadline).finished;
-            if (!outcome.concurrencyLimited) return outcome;
-            await new Promise((resolve) => window.setTimeout(resolve, delay));
-            if (turn.stopped) return outcome;
-          }
-        };
-        const comparedInput = (platformModelName: string): Partial<SubmitChatMessageInput> => ({
-          branchReason: "compare",
-          platformModelName,
-          followBranch: false,
-          quiet: true,
-        });
-
-        // Requests are fired one after another as soon as the previous answer has a place in the
-        // conversation, so the columns keep the chosen order; generation itself overlaps.
-        const runs = [{ model: "", finished: first.finished }];
-        for (const model of extraModels) {
-          if (turn.stopped) break;
-          const run = startSibling(comparedInput(model));
-          await run.created;
-          runs.push({ model, finished: run.finished });
-        }
+        const runs = await startRuns(startRun);
         // Answers beyond the user's paid request slots follow one by one, as soon as a slot is free.
         let waiting: Promise<unknown> = Promise.resolve();
-        const outcomes = await Promise.all(
+        await Promise.all(
           runs.map(async (run) => {
             const outcome = await run.finished;
             if (!outcome.concurrencyLimited) return outcome;
-            const retried = waiting.then(() => (turn.stopped ? outcome : runWhenSlotIsFree(comparedInput(run.model))));
+            const retried = waiting.then(() => (turn.stopped ? outcome : runWhenSlotIsFree(run.input)));
             waiting = retried;
             return retried;
           }),
         );
-
-        const answerIDs = outcomes.map((outcome) => summarizableAnswerID(outcome.result)).filter((id) => id !== null);
-        if (!autoSummary || turn.stopped || answerIDs.length < MIN_SUMMARY_ANSWERS) {
-          return;
-        }
-        await runWhenSlotIsFree({
-          sourceMessagePublicID: answerIDs[0],
-          branchReason: "summary",
-          compareAnswerPublicIDs: answerIDs,
-        });
       } finally {
         setRunningTurns((current) => current.filter((item) => item !== turn));
       }
     },
-    [collectVisibleUIStates, submitMessage],
+    [setRunningTurns, submitMessage],
   );
 
-  const visibleTurn = runningTurns.find(
-    (turn) => turn.conversationScopeKey === null || turn.conversationScopeKey === conversationScopeKey,
+  const startCompareTurn = React.useCallback(
+    async ({
+      submission,
+      models,
+    }: {
+      submission: SubmitChatMessageInput;
+      models: readonly string[];
+    }) => {
+      const turn: RunningCompareTurn = {
+        conversationScopeKey: null,
+        plannedModels: models,
+        runIDs: new Set(),
+        stopped: false,
+      };
+      await runTurn(turn, async (startRun) => {
+        // Later runs can start after the user opened another chat, so the state is taken once, now.
+        const uiStates = collectUIStates();
+        const first = startRun({ ...submission, platformModelName: models[0], uiStates });
+        const runs = [first.run];
+        const created = await first.created;
+        if (!created) {
+          return runs;
+        }
+        turn.conversationScopeKey = created.target.conversationScopeKey;
+        // The state holds the same object; a new array publishes the scope change.
+        setRunningTurns((current) => [...current]);
+        first.run.input = { ...first.run.input, target: created.target };
+
+        // Requests are fired one after another as soon as the previous answer has a place in the
+        // conversation, so the panes keep the chosen order; generation itself overlaps.
+        for (const platformModelName of models.slice(1)) {
+          if (turn.stopped) break;
+          const next = startRun(
+            {
+              content: submission.content,
+              // The first run owns the composer's attachments; the copies must not release their previews.
+              currentAttachments: withoutPreviews(submission.currentAttachments),
+              resetComposer: false,
+              parentMessagePublicID: created.userPublicID,
+              sourceMessagePublicID: created.assistantPublicID,
+              branchReason: "compare",
+              platformModelName,
+              target: created.target,
+              keepConversationModel: true,
+              followBranch: false,
+              quiet: true,
+              uiStates,
+            },
+            true,
+          );
+          await next.created;
+          runs.push(next.run);
+        }
+        return runs;
+      });
+    },
+    [collectUIStates, runTurn, setRunningTurns],
   );
+
+  /** Continues every pane's own thread with the same message. */
+  const continuePanes = React.useCallback(
+    async (submissions: SubmitChatMessageInput[]) => {
+      const turn: RunningCompareTurn = { conversationScopeKey, plannedModels: [], runIDs: new Set(), stopped: false };
+      const uiStates = collectUIStates();
+      await runTurn(turn, async (startRun) =>
+        submissions.map(
+          (submission, index) =>
+            startRun(
+              {
+                ...submission,
+                currentAttachments:
+                  index === 0 ? submission.currentAttachments : withoutPreviews(submission.currentAttachments),
+                quiet: index > 0,
+                uiStates,
+              },
+              true,
+            ).run,
+        ),
+      );
+    },
+    [collectUIStates, conversationScopeKey, runTurn],
+  );
+
+  const visibleTurn = runningTurnIn(runningTurns, conversationScopeKey);
   const stopCompareTurn = React.useCallback(() => {
     if (!visibleTurn) {
       return [];
@@ -179,5 +217,5 @@ export function useChatCompareTurn({
     return Array.from(visibleTurn.runIDs);
   }, [visibleTurn]);
 
-  return { compareRunning: Boolean(visibleTurn), startCompareTurn, stopCompareTurn };
+  return { compareRunning: Boolean(visibleTurn), startCompareTurn, continuePanes, stopCompareTurn };
 }

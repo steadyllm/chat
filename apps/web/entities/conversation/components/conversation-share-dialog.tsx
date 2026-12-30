@@ -25,6 +25,8 @@ type ConversationShareDialogProps = {
   conversationPublicID: string;
   conversationTitle: string;
   defaultMessagePublicIDs?: string[];
+  // Shares nothing but the default messages: one model's window instead of the whole conversation.
+  onlyDefaultMessages?: boolean;
   onShareChange?: (share: ConversationShareDTO) => void;
 };
 
@@ -34,12 +36,14 @@ export function ConversationShareDialog({
   conversationPublicID,
   conversationTitle,
   defaultMessagePublicIDs,
+  onlyDefaultMessages = false,
   onShareChange,
 }: ConversationShareDialogProps) {
   const tCommon = useTranslations("common.actions");
   const t = useTranslations("conversation.shareDialog");
   const {
     active,
+    createdHere,
     currentURL,
     hasDefaultBranch,
     headerDescription,
@@ -50,10 +54,13 @@ export function ConversationShareDialog({
     conversationPublicID,
     conversationTitle,
     defaultMessagePublicIDs,
+    onlyDefaultMessages,
     onShareChange,
     open,
   });
 
+  // The active link was made earlier and may show something else than this window.
+  const otherShareActive = onlyDefaultMessages && active && !createdHere;
   const openLink = () => {
     if (!currentURL) {
       return;
@@ -66,7 +73,7 @@ export function ConversationShareDialog({
       <DialogContent>
         <div className="flex items-start justify-between gap-4">
           <DialogHeader className="min-w-0 flex-1">
-            <DialogTitle>{t("title")}</DialogTitle>
+            <DialogTitle>{onlyDefaultMessages ? t("paneTitle") : t("title")}</DialogTitle>
             <DialogDescription>{headerDescription}</DialogDescription>
           </DialogHeader>
           <Badge variant="secondary">{active ? t("statusShared") : t("statusNotShared")}</Badge>
@@ -103,6 +110,7 @@ export function ConversationShareDialog({
               </Button>
             </div>
           </div>
+          {onlyDefaultMessages ? <p className="text-xs leading-5 text-muted-foreground">{otherShareActive ? t("paneOtherShare") : t("paneNotice")}</p> : null}
         </div>
 
         <DialogFooter>
@@ -118,7 +126,7 @@ export function ConversationShareDialog({
               </Button>
               <Button
                 type="button"
-                variant="ghost"
+                variant={otherShareActive ? "default" : "ghost"}
                 onClick={() => void runMutation("regenerate")}
                 disabled={Boolean(working) || loading || !hasDefaultBranch}
               >
@@ -126,6 +134,7 @@ export function ConversationShareDialog({
               </Button>
               <CopyActionButton
                 type="button"
+                variant={otherShareActive ? "ghost" : "default"}
                 value={currentURL}
                 messages={{ copied: t("linkCopied"), failed: t("copyFailed") }}
                 onCopied={() => onOpenChange(false)}

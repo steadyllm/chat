@@ -706,7 +706,8 @@
       "google": "Google native tools"
     },
     "output": "Output",
-    "advancedOptions": "Advanced parameter settings"
+    "advancedOptions": "Advanced parameter settings",
+    "paneBroadcastPlaceholder": "Message all {count} windows"
   },
   "modelPicker": {
     "selectModel": "Select model",
@@ -1192,20 +1193,25 @@
   "compare": {
     "paneCount": "Models side by side",
     "panes": "{count, plural, =1 {One model answers} other {# models side by side}}",
-    "paneModels": "{models} will answer together, each billed separately. Use the side-by-side button in the composer to change models.",
     "modelSeparator": ", ",
-    "fewerModels": "{count, plural, one {Only # chat model is available.} other {Only # chat models are available.}}",
-    "title": "Compare models",
-    "enabled": "{count} models answer side by side",
-    "description": "{model} and the models you pick below (up to {limit}) all answer each message. Each model is billed separately.",
-    "search": "Search models",
-    "empty": "No matching models",
-    "limit": "You can add up to {limit} models",
-    "autoSummary": "Summarize automatically",
-    "autoSummaryDescription": "The current model consolidates the answers when all are done. Billed as one more answer.",
-    "summary": "Summary",
     "summarize": "Summarize these answers",
-    "continueFrom": "Continue from this",
-    "current": "Conversation continues here"
+    "emptyPane": "Choose a model above and ask in the box below",
+    "sharePane": "Share this window",
+    "maximizePane": "Maximize",
+    "restorePane": "Restore",
+    "stopPane": "Stop this window",
+    "paneInputPlaceholder": "Message this model only…",
+    "paneInputWaiting": "Ask all windows below first, then message one alone",
+    "paneInputLabel": "Message {model} only",
+    "summaryTitle": "Summarize and compare",
+    "summaryDescription": "Consolidates the latest answer of every window: where they agree and where they differ. Written by the first window's model and billed as one more answer.",
+    "summarizing": "Summarizing",
+    "summaryReady": "Summary ready",
+    "summaryEmpty": "Consolidate the latest answer of every window.",
+    "summaryUnavailable": "At least two windows need a finished answer first.",
+    "copySummary": "Copy",
+    "exportPDF": "Export PDF",
+    "summarizeAgain": "Summarize again",
+    "summarizeNew": "New answers, summarize again"
   }
 }

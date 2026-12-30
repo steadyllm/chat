@@ -171,3 +171,59 @@ func TestDeleteMessageAndReparentChildrenInvalidatesSubtreeSnapshots(t *testing.
 		t.Fatalf("artifact count = %d, want 1", artifactCount)
 	}
 }
+
+func TestDeleteMessageKeepsCompareSplit(t *testing.T) {
+	// U1 → A1(compare) → U2，可另加以 A1 为来源的重试版本。
+	setup := func(t *testing.T, retries int) (*gorm.DB, *Repo, []models.Message, []models.Message) {
+		db, repo, messages := createMessageDeleteFixture(t)
+		if err := db.Model(&messages[1]).Update("branch_reason", "compare").Error; err != nil {
+			t.Fatalf("mark compare answer: %v", err)
+		}
+		versions := make([]models.Message, 0, retries)
+		for index := range retries {
+			version := models.Message{
+				ConversationID: messages[0].ConversationID, UserID: 1, PublicID: "msg_retry_" + string(rune('a'+index)),
+				ParentMessageID: &messages[0].ID, SourceMessageID: &messages[1].ID,
+				Role: "assistant", ContentType: "text", Content: "retry", BranchReason: "retry", Status: "success",
+			}
+			if err := db.Create(&version).Error; err != nil {
+				t.Fatalf("create retry: %v", err)
+			}
+			versions = append(versions, version)
+		}
+		if _, err := repo.DeleteMessageAndReparentChildren(context.Background(), 1, messages[0].ConversationID, messages[1].ID); err != nil {
+			t.Fatalf("delete compare answer: %v", err)
+		}
+		return db, repo, messages, versions
+	}
+	reload := func(t *testing.T, db *gorm.DB, id uint) models.Message {
+		t.Helper()
+		var message models.Message
+		if err := db.First(&message, id).Error; err != nil {
+			t.Fatalf("reload message: %v", err)
+		}
+		return message
+	}
+
+	t.Run("follow-up", func(t *testing.T) {
+		db, repo, messages, _ := setup(t, 0)
+		if got := reload(t, db, messages[2].ID); got.BranchReason != "compare" || *got.ParentMessageID != messages[0].ID {
+			t.Fatalf("follow-up = %q under %d", got.BranchReason, *got.ParentMessageID)
+		}
+		if _, err := repo.DeleteMessageAndReparentChildren(context.Background(), 1, messages[0].ConversationID, messages[2].ID); err != nil {
+			t.Fatalf("delete follow-up: %v", err)
+		}
+		if got := reload(t, db, messages[3].ID); got.BranchReason != "compare" {
+			t.Fatalf("next message = %q, want compare", got.BranchReason)
+		}
+	})
+
+	t.Run("other versions", func(t *testing.T) {
+		db, _, _, versions := setup(t, 2)
+		first, second := reload(t, db, versions[0].ID), reload(t, db, versions[1].ID)
+		if first.BranchReason != "compare" || second.BranchReason != "retry" ||
+			second.SourceMessageID == nil || *second.SourceMessageID != first.ID {
+			t.Fatalf("versions = %q, %q from %v", first.BranchReason, second.BranchReason, second.SourceMessageID)
+		}
+	})
+}

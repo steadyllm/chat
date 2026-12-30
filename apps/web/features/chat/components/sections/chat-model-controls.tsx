@@ -75,6 +75,8 @@ export type ChatModelControlsProps = {
   onPlacementsChange: (placements: ModelControlPlacements) => void;
   // Entry at the bottom of the popover that opens the parameter dialog (raw JSON).
   advancedOptions?: { label: string; onOpen: () => void };
+  // Everything in the menu and nothing to pin, for places without a toolbar.
+  menuOnly?: boolean;
   // Popover title and trigger tooltip; chat wording by default, media tasks name their own.
   labels?: { title: string; more: string };
 };
@@ -139,6 +141,7 @@ export function ChatModelControls({
   onNativeToolChange,
   onPlacementsChange,
   advancedOptions,
+  menuOnly = false,
   labels,
 }: ChatModelControlsProps) {
   const t = useTranslations("chat.modelControls");
@@ -178,7 +181,10 @@ export function ChatModelControls({
       description: localizedNativeToolText(messages, "nativeToolDescriptions", tool.primary.toolKey) || tool.primary.description,
     })),
   ], [controlLabel, controls, messages, nativeTools]);
-  const { toolbar } = React.useMemo(() => splitComposerControlItems(items, placements), [items, placements]);
+  const toolbar = React.useMemo(
+    () => (menuOnly ? [] : splitComposerControlItems(items, placements).toolbar),
+    [items, menuOnly, placements],
+  );
   const toolbarIDs = React.useMemo(() => new Set(toolbar.map((item) => item.id)), [toolbar]);
 
 
@@ -228,7 +234,7 @@ export function ChatModelControls({
 
   // Trailing pin button: one click to pin or unpin; disabled once the pin limit is reached.
   const renderPinButton = (item: ComposerItem) => {
-    if (!item.pinnable) {
+    if (!item.pinnable || menuOnly) {
       return null;
     }
     const pinned = toolbarIDs.has(item.id);

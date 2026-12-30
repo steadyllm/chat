@@ -11,7 +11,7 @@ type ChatSessionContextValue = {
   detachConversationRun: (runID: string) => void;
   finishConversationRun: (runID: string) => void;
   registerConversationRun: (runID: string, conversationPublicID: string) => void;
-  // How many models answer each message side by side; the sidebar and the composer both set it.
+  // How many windows, one model each, a new chat opens with.
   comparePaneCount: number;
   setComparePaneCount: (count: number) => void;
   requestNewConversation: (options?: { projectID?: string }) => void;

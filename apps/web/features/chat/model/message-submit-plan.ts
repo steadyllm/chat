@@ -114,7 +114,7 @@ export function planChatSubmission(input: {
   const resolvedParentPublicID = resolvePersistedPublicID(input.parentMessagePublicID);
   const targetBranchScopePath =
     queuedSubmission?.branchScopePath.slice() ??
-    buildSubmissionBranchScopePath(input.visibleMessages, resolvedParentPublicID);
+    buildSubmissionBranchScopePath(input.visibleMessages, resolvedParentPublicID, combinedMessages);
   const clientRunID = queuedSubmission?.clientRunID ?? createClientRunID();
   const targetBranchScope: BranchScope = {
     conversationScopeKey: targetConversationScopeKey,

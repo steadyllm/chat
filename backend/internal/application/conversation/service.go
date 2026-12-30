@@ -224,7 +224,7 @@ type SendMessageInput struct {
 	ParentMessagePublicID string
 	SourceMessagePublicID string
 	BranchReason          string
-	// CompareAnswerPublicIDs 是 BranchReason=summary 时要总结的回答，必须同属 ParentMessagePublicID 指向的用户消息。
+	// CompareAnswerPublicIDs 是 BranchReason=summary 时要总结的回答，必须属于同一会话；总结挂在 ParentMessagePublicID 指向的用户消息下。
 	CompareAnswerPublicIDs []string
 	// KeepConversationModel 为 true 时本轮模型不写回会话，避免同屏对比的副模型改掉用户当前选择。
 	KeepConversationModel bool

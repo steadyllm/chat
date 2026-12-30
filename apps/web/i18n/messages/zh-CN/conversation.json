@@ -33,6 +33,9 @@
     "copyAndClose": "复制并关闭",
     "creating": "创建中",
     "createLink": "创建链接",
-    "snapshotMessages": "{title} - {count} 条快照消息"
+    "snapshotMessages": "{title} - {count} 条快照消息",
+    "paneTitle": "分享此窗口的对话",
+    "paneNotice": "链接只包含这个窗口的对话。",
+    "paneOtherShare": "当前链接是之前生成的，不一定是这个窗口的内容。点“重新生成”改为分享这个窗口，旧链接会失效。"
   }
 }

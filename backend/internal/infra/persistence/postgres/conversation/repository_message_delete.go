@@ -49,6 +49,10 @@ func (r *Repo) DeleteMessageAndReparentChildren(ctx context.Context, userID uint
 			return err
 		}
 
+		if err := keepCompareSplit(tx, &target); err != nil {
+			return err
+		}
+
 		// splice：子消息重接到被删消息的父节点。已软删的子消息保持原样（本就不可见）。
 		result := tx.Model(&models.Message{}).
 			Where("parent_message_id = ? AND deleted_at IS NULL", target.ID).
@@ -83,6 +87,44 @@ func (r *Repo) DeleteMessageAndReparentChildren(ctx context.Context, userID uint
 		return 0, translateError(err)
 	}
 	return reparented, nil
+}
+
+// keepCompareSplit 在删除同屏回答前，把 compare 标记交给留下的消息：客户端靠它识别
+// 多窗口会话。有重试版本时由最早的版本接替，其余版本改为以它为来源；同时直接后续消息
+// 也继承标记，否则它们重接到共同提问下之后，会话会退回单线显示。
+func keepCompareSplit(tx *gorm.DB, target *models.Message) error {
+	if target.BranchReason != "compare" {
+		return nil
+	}
+	var versions []models.Message
+	if err := tx.Select("id").
+		Where("conversation_id = ? AND parent_message_id = ? AND source_message_id = ? AND branch_reason = ?",
+			target.ConversationID, *target.ParentMessageID, target.ID, "retry").
+		Order("id ASC").
+		Find(&versions).Error; err != nil {
+		return err
+	}
+	if len(versions) > 0 {
+		if err := tx.Model(&models.Message{}).
+			Where("id = ?", versions[0].ID).
+			Updates(map[string]any{"branch_reason": "compare", "source_message_id": target.SourceMessageID}).Error; err != nil {
+			return err
+		}
+		if len(versions) > 1 {
+			ids := make([]uint, 0, len(versions)-1)
+			for _, version := range versions[1:] {
+				ids = append(ids, version.ID)
+			}
+			if err := tx.Model(&models.Message{}).
+				Where("id IN ?", ids).
+				Update("source_message_id", versions[0].ID).Error; err != nil {
+				return err
+			}
+		}
+	}
+	return tx.Model(&models.Message{}).
+		Where("parent_message_id = ? AND branch_reason = ?", target.ID, "default").
+		Update("branch_reason", "compare").Error
 }
 
 // collectMessageSubtreeIDs 收集指定消息及其全部未删除后代的消息 ID。
