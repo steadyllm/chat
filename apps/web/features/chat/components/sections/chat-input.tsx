@@ -37,6 +37,7 @@ import {
 } from "@/components/ui/input-group";
 import { PlusIcon } from "@/components/ui/plus";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { ChatComparePicker, type ChatCompareSettings } from "@/features/chat/components/sections/chat-compare-picker";
 import { ChatKnowledgeBases } from "@/features/chat/components/sections/chat-knowledge-bases";
 import { ChatMCP } from "@/features/chat/components/sections/chat-mcp";
 import { ChatUIComponents } from "@/features/chat/components/sections/chat-ui-components";
@@ -150,6 +151,8 @@ type ChatInputProps = {
   modelDisabled?: boolean;
   dropActive?: boolean;
   temporaryMode?: boolean;
+  // Absent where answers cannot be compared.
+  compare?: ChatCompareSettings;
   autoFocusKey: string;
   onDraftChange: (value: string) => void;
   onModelChange: (platformModelName: string) => void;
@@ -248,6 +251,7 @@ function ChatInputComponent({
   modelDisabled = false,
   dropActive = false,
   temporaryMode = false,
+  compare,
   autoFocusKey,
   onDraftChange,
   onModelChange,
@@ -1208,6 +1212,16 @@ function ChatInputComponent({
                   disabled={loading || uploading}
                   onChange={onSelectedUIComponentsChange}
                   htmlVisual={showHTMLVisualPromptButton ? { enabled: htmlVisualPromptEnabled, onChange: onHTMLVisualPromptChange } : undefined}
+                />
+              ) : null}
+
+              {compare && !isMediaMode ? (
+                <ChatComparePicker
+                  modelOptions={modelOptions}
+                  selectedPlatformModelName={selectedPlatformModelName}
+                  settings={compare}
+                  placementPreference={isConversationMode ? "top" : "bottom"}
+                  disabled={loading || uploading}
                 />
               ) : null}
 

@@ -48,9 +48,13 @@ function appendPendingExchangeMessages({
   }
 
   const userPublicID = pendingExchange.userPublicID || pendingExchange.tempUserPublicID;
-  const assistantPublicID = pendingExchange.assistantPublicID || pendingExchange.tempAssistantPublicID;
+  const assistantPublicID =
+    pendingExchange.assistantPublicID ||
+    pendingExchange.announcedAssistantPublicID ||
+    pendingExchange.tempAssistantPublicID;
 
-  if (!serverMessagePublicIDs.has(userPublicID)) {
+  // Compared models share one user message, which may not have been loaded from the server yet.
+  if (!serverMessagePublicIDs.has(userPublicID) && !nextMessages.some((item) => item.publicID === userPublicID)) {
     const pendingAttachments = pendingExchange.userAttachments;
     const attachments: MessageAttachment[] | undefined =
       pendingAttachments && pendingAttachments.length > 0

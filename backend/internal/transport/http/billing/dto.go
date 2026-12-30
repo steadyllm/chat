@@ -53,6 +53,7 @@ type UpsertModelPricingRequest struct {
 type BillingConfigRequest struct {
 	Mode                     string                     `json:"mode" binding:"required,oneof=self period usage"`
 	PrepaidAmountUSD         *float64                   `json:"prepaidAmountUSD,omitempty" binding:"omitempty,min=0"`
+	OverdraftLimitUSD        *float64                   `json:"overdraftLimitUSD,omitempty" binding:"omitempty,min=0"`
 	USDToCNYRate             *float64                   `json:"usdToCNYRate,omitempty" binding:"omitempty,gt=0"`
 	DisplayCurrency          *string                    `json:"displayCurrency,omitempty" binding:"omitempty,oneof=USD CNY"`
 	NativeToolBillingEnabled *bool                      `json:"nativeToolBillingEnabled,omitempty"`
@@ -592,6 +593,7 @@ type BillingConfigResponse struct {
 	Mode                     string                      `json:"mode"`
 	PrepaidAmountUSD         float64                     `json:"prepaidAmountUSD"`
 	PrepaidAmountNanousd     int64                       `json:"prepaidAmountNanousd"`
+	OverdraftLimitUSD        float64                     `json:"overdraftLimitUSD"`
 	NativeToolBillingEnabled bool                        `json:"nativeToolBillingEnabled"`
 	NativeToolPricing        []NativeToolPricingResponse `json:"nativeToolPricing"`
 	PaymentProviders         []string                    `json:"paymentProviders"`

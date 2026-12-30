@@ -1,16 +1,19 @@
 "use client";
 
+import { usePathname, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import * as React from "react";
 
 import {
   SidebarGroup,
   SidebarMenu,
+  SidebarTransitionContent,
   useSidebarActions,
   useSidebarIsMobile,
   useSidebarVisualState,
 } from "@/components/ui/sidebar";
 import { useSidebarConversationField } from "@/entities/conversation";
+import { ChatPaneCountPicker } from "@/features/chat";
 import { NavMainItem } from "@/features/shell/components/navigation/nav-main-item";
 import { NavigationSearch } from "@/features/shell/components/navigation/navigation-search";
 import {
@@ -34,6 +37,10 @@ export function NavMain({
   const isMobile = useSidebarIsMobile();
   const { setOpenMobile } = useSidebarActions();
   const state = useSidebarVisualState();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const showPaneCount =
+    pathname === "/chat" && !searchParams.get("conversation_id") && searchParams.get("temporary") !== "true";
   const isCollapsed = !isMobile && state === "collapsed";
   const sidebarConversations = useSidebarConversationField("items");
   const untitled = t("newChat");
@@ -62,16 +69,24 @@ export function NavMain({
       <SidebarGroup className="px-2 py-2">
         <SidebarMenu className="gap-0.5">
           {NAVIGATION_ITEMS.filter((item) => item.group === "primary").map((item) => (
-            <NavMainItem
-              key={item.id}
-              item={item}
-              title={t(item.id)}
-              isCollapsed={isCollapsed}
-              isMobile={isMobile}
-              onCreateConversation={onCreateConversation}
-              onOpenSearch={search.openSearch}
-              onCloseMobileSidebar={onCloseMobileSidebar}
-            />
+            <React.Fragment key={item.id}>
+              <NavMainItem
+                item={item}
+                title={t(item.id)}
+                isCollapsed={isCollapsed}
+                isMobile={isMobile}
+                onCreateConversation={onCreateConversation}
+                onOpenSearch={search.openSearch}
+                onCloseMobileSidebar={onCloseMobileSidebar}
+              />
+              {item.id === "newChat" && showPaneCount && !isCollapsed ? (
+                <SidebarTransitionContent asChild>
+                  <li>
+                    <ChatPaneCountPicker onSelect={isMobile ? onCloseMobileSidebar : undefined} />
+                  </li>
+                </SidebarTransitionContent>
+              ) : null}
+            </React.Fragment>
           ))}
         </SidebarMenu>
 

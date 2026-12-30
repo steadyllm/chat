@@ -6,6 +6,11 @@ import (
 )
 
 const (
+	// DefaultOverdraftLimitUSD is how far below 0 a wallet may go when a call costs more than was reserved.
+	DefaultOverdraftLimitUSD = 1.0
+	// MaxOverdraftLimitUSD bounds the configurable limit.
+	MaxOverdraftLimitUSD = 1000.0
+
 	// PricingModeToken 表示按 token 用量计费。
 	PricingModeToken = "token"
 	// PricingModeCall 表示按调用次数计费。
@@ -304,6 +309,11 @@ type UsageBalanceReservation struct {
 	UpdatedAt           time.Time
 }
 
+// HeldNanousd is the whole budget held: subscription credit plus wallet.
+func (r *UsageBalanceReservation) HeldNanousd() int64 {
+	return r.PeriodCreditNanousd + r.BalanceNanousd
+}
+
 // UsageAuthorization 表示一次上游调用在请求开始时确定的计费策略与可选预算预留。
 // RefNo 是本次调用的幂等编号：有预留时与预留编号一致，无预留（self 模式、免费模型）时
 // 仍作为账本的运行级幂等键，保证结算重试不会重复入账。
@@ -349,30 +359,36 @@ type UsageLedger struct {
 	ID     uint
 	UserID uint
 	// RefNo 是运行级幂等键（与计费授权编号一致），同一用户下非空值唯一；为空的账本不参与幂等。
-	RefNo               string
-	ConversationID      uint
-	ProviderProtocol    string
-	UpstreamName        string
-	PlatformModelName   string
-	RoutedBindingCode   string
-	UpstreamModelName   string
-	IsFreeModel         bool
-	BillingAt           time.Time
-	UsageDate           time.Time
-	InputTokens         int64
-	CacheReadTokens     int64
-	CacheWriteTokens    int64
-	CacheWrite5mTokens  int64
-	CacheWrite1hTokens  int64
-	OutputTokens        int64
-	ReasoningTokens     int64
-	CallCount           int64
-	DurationSeconds     int64
-	LatencyMS           int64
-	UsageSpeed          string
-	ServiceTier         string
-	BilledCurrency      string
-	BilledNanousd       int64
+	RefNo              string
+	ConversationID     uint
+	ProviderProtocol   string
+	UpstreamName       string
+	PlatformModelName  string
+	RoutedBindingCode  string
+	UpstreamModelName  string
+	IsFreeModel        bool
+	BillingAt          time.Time
+	UsageDate          time.Time
+	InputTokens        int64
+	CacheReadTokens    int64
+	CacheWriteTokens   int64
+	CacheWrite5mTokens int64
+	CacheWrite1hTokens int64
+	OutputTokens       int64
+	ReasoningTokens    int64
+	CallCount          int64
+	DurationSeconds    int64
+	LatencyMS          int64
+	UsageSpeed         string
+	ServiceTier        string
+	BilledCurrency     string
+	BilledNanousd      int64
+	// BalanceChargedNanousd is the part of BilledNanousd paid by the wallet.
+	BalanceChargedNanousd int64
+	// OverdraftNanousd is the part of the charge that took the wallet below 0.
+	OverdraftNanousd int64
+	// UncollectedNanousd is usage beyond the overdraft limit; nobody paid it.
+	UncollectedNanousd  int64
 	BalanceAfterNanousd *int64
 	PricingSnapshotJSON string
 	CreatedAt           time.Time
@@ -514,4 +530,29 @@ type UsageStatistics struct {
 	Trend       []UsageStatisticsTrendPoint
 	TopModels   []UsageStatisticsModelRank
 	TopUsers    []UsageStatisticsUserRank
+	Overage     UsageOverageStatistics
+}
+
+// UsageOverageStatistics summarizes usage beyond quota and balance.
+type UsageOverageStatistics struct {
+	UsageOverageMetrics
+	// Current balances of the whole site, regardless of filters.
+	NegativeBalanceUsers   int64
+	NegativeBalanceNanousd int64
+	Users                  []UsageOverageUser
+}
+
+// UsageOverageMetrics aggregates the overage of a set of calls.
+type UsageOverageMetrics struct {
+	CallCount          int64
+	OverdraftNanousd   int64
+	UncollectedNanousd int64
+	MaxNanousd         int64
+}
+
+// UsageOverageUser is one user's overage together with their current balance.
+type UsageOverageUser struct {
+	UserID uint
+	UsageOverageMetrics
+	BalanceNanousd int64
 }

@@ -48,26 +48,33 @@ export function useAdminBillingConfig({
   const [savedBillingUsdToCnyRate, setSavedBillingUsdToCnyRate] = React.useState("7.2");
   const [prepaidAmount, setPrepaidAmount] = React.useState("0");
   const [savedPrepaidAmount, setSavedPrepaidAmount] = React.useState("0");
+  const [overdraftLimit, setOverdraftLimit] = React.useState("1");
+  const [savedOverdraftLimit, setSavedOverdraftLimit] = React.useState("1");
   const stripeWebhookEndpoint = React.useMemo(() => `${resolveApiBaseURL()}/api/v1/billing/payments/stripe/webhook`, []);
 
   const billingMode = billingConfig?.mode ?? "self";
   const billingDisplayCurrency: BillingDisplayCurrency = billingConfig?.displayCurrency === "CNY" ? "CNY" : "USD";
   const billingPrepaidAmountUSD = billingConfig?.prepaidAmountUSD;
+  const billingOverdraftLimitUSD = billingConfig?.overdraftLimitUSD;
   const billingUsdToCNYRate = billingConfig?.usdToCNYRate;
 
   React.useEffect(() => {
-    if (billingPrepaidAmountUSD == null || billingUsdToCNYRate == null) {
+    if (billingPrepaidAmountUSD == null || billingOverdraftLimitUSD == null || billingUsdToCNYRate == null) {
       return;
     }
     const nextPrepaidAmount = formatBillingAmountInput(billingPrepaidAmountUSD);
     const nextUsdToCnyRate = formatBillingAmountInput(billingUsdToCNYRate);
     setPrepaidAmount(nextPrepaidAmount);
     setSavedPrepaidAmount(nextPrepaidAmount);
+    const nextOverdraftLimit = formatBillingAmountInput(billingOverdraftLimitUSD);
+    setOverdraftLimit(nextOverdraftLimit);
+    setSavedOverdraftLimit(nextOverdraftLimit);
     setBillingUsdToCnyRate(nextUsdToCnyRate);
     setSavedBillingUsdToCnyRate(nextUsdToCnyRate);
-  }, [billingPrepaidAmountUSD, billingUsdToCNYRate]);
+  }, [billingOverdraftLimitUSD, billingPrepaidAmountUSD, billingUsdToCNYRate]);
 
   const prepaidAmountChanged = prepaidAmount.trim() !== savedPrepaidAmount.trim();
+  const overdraftLimitChanged = overdraftLimit.trim() !== savedOverdraftLimit.trim();
   const billingRateChanged = billingUsdToCnyRate.trim() !== savedBillingUsdToCnyRate.trim();
 
   async function savePaymentSettings() {
@@ -160,6 +167,11 @@ export function useAdminBillingConfig({
       toast.error(t("toast.prepaidInvalid"), { description: t("toast.prepaidInvalidDescription") });
       return;
     }
+    const limit = Number(overdraftLimit);
+    if (billingMode === "period" && (!overdraftLimit.trim() || !Number.isFinite(limit) || limit < 0 || limit > 1000)) {
+      toast.error(t("toast.overdraftLimitInvalid"), { description: t("toast.overdraftLimitInvalidDescription") });
+      return;
+    }
     if (!Number.isFinite(usdToCnyRate) || usdToCnyRate <= 0) {
       toast.error(t("toast.usdToCnyRateInvalid"), { description: t("toast.usdToCnyRateInvalidDescription") });
       return;
@@ -174,12 +186,16 @@ export function useAdminBillingConfig({
       const result = await patchAdminBillingConfig(token, {
         mode: billingMode,
         prepaidAmountUSD: billingMode !== "self" ? amount : undefined,
+        overdraftLimitUSD: billingMode === "period" ? limit : undefined,
         usdToCNYRate: usdToCnyRate,
       });
       const nextAmount = formatBillingAmountInput(result.config.prepaidAmountUSD);
       const nextUsdToCnyRate = formatBillingAmountInput(result.config.usdToCNYRate);
       setPrepaidAmount(nextAmount);
       setSavedPrepaidAmount(nextAmount);
+      const nextOverdraftLimit = formatBillingAmountInput(result.config.overdraftLimitUSD);
+      setOverdraftLimit(nextOverdraftLimit);
+      setSavedOverdraftLimit(nextOverdraftLimit);
       setBillingUsdToCnyRate(nextUsdToCnyRate);
       setSavedBillingUsdToCnyRate(nextUsdToCnyRate);
       setBillingConfig((current) => current ? {
@@ -187,6 +203,7 @@ export function useAdminBillingConfig({
         mode: result.config.mode,
         prepaidAmountUSD: result.config.prepaidAmountUSD,
         prepaidAmountNanousd: result.config.prepaidAmountNanousd,
+        overdraftLimitUSD: result.config.overdraftLimitUSD,
         usdToCNYRate: result.config.usdToCNYRate,
         displayCurrency: result.config.displayCurrency,
       } : result.config);
@@ -208,6 +225,9 @@ export function useAdminBillingConfig({
     prepaidAmount,
     setPrepaidAmount,
     prepaidAmountChanged,
+    overdraftLimit,
+    setOverdraftLimit,
+    overdraftLimitChanged,
     billingRateChanged,
     stripeWebhookEndpoint,
     savePaymentSettings,

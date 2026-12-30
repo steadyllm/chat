@@ -1304,7 +1304,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "计费模式筛选：free/token/call/duration/tiered",
+                        "description": "计费模式筛选：free/token/call/duration/tiered/overage（有超额）",
                         "name": "billing_mode",
                         "in": "query"
                     },
@@ -20165,6 +20165,10 @@ const docTemplate = `{
                         "$ref": "#/definitions/NativeToolPricingRequest"
                     }
                 },
+                "overdraftLimitUSD": {
+                    "type": "number",
+                    "minimum": 0
+                },
                 "prepaidAmountUSD": {
                     "type": "number",
                     "minimum": 0
@@ -20182,6 +20186,7 @@ const docTemplate = `{
                 "mode",
                 "nativeToolBillingEnabled",
                 "nativeToolPricing",
+                "overdraftLimitUSD",
                 "paymentProviders",
                 "prepaidAmountNanousd",
                 "prepaidAmountUSD",
@@ -20208,6 +20213,9 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/NativeToolPricingResponse"
                     }
+                },
+                "overdraftLimitUSD": {
+                    "type": "number"
                 },
                 "paymentProviders": {
                     "type": "array",
@@ -31521,22 +31529,37 @@ const docTemplate = `{
         "SendMessageRequest": {
             "type": "object",
             "required": [
+                "compareAnswerPublicIDs",
                 "content",
                 "contentType",
                 "knowledgeBaseIDs"
             ],
             "properties": {
+                "announceMessages": {
+                    "description": "AnnounceMessages 为 true 时流式接口在消息落库后先推送一条 messages_created 事件；旧客户端不认识该事件，因此按需开启。",
+                    "type": "boolean"
+                },
                 "branchReason": {
                     "type": "string",
                     "enum": [
                         "default",
                         "retry",
-                        "edit"
+                        "edit",
+                        "compare",
+                        "summary"
                     ]
                 },
                 "clientRunID": {
                     "type": "string",
                     "maxLength": 64
+                },
+                "compareAnswerPublicIDs": {
+                    "description": "CompareAnswerPublicIDs 仅用于 branchReason=summary：要总结的回答 public_id，须同属一条用户消息，至少两个。",
+                    "type": "array",
+                    "maxItems": 8,
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "content": {
                     "type": "string"
@@ -31564,6 +31587,10 @@ const docTemplate = `{
                     }
                 },
                 "htmlVisualPrompt": {
+                    "type": "boolean"
+                },
+                "keepConversationModel": {
+                    "description": "KeepConversationModel 为 true 时本轮使用的模型不写回会话的当前模型。",
                     "type": "boolean"
                 },
                 "knowledgeBaseIDs": {
@@ -34996,12 +35023,14 @@ const docTemplate = `{
                 "isFreeModel",
                 "latencyMS",
                 "outputTokens",
+                "overdraftUSD",
                 "platformModelName",
                 "pricingSnapshotJSON",
                 "providerProtocol",
                 "reasoningTokens",
                 "routedBindingCode",
                 "serviceTier",
+                "uncollectedUSD",
                 "updatedAt",
                 "upstreamModelName",
                 "upstreamName",
@@ -35074,6 +35103,9 @@ const docTemplate = `{
                 "outputTokens": {
                     "type": "integer"
                 },
+                "overdraftUSD": {
+                    "type": "number"
+                },
                 "platformModelName": {
                     "type": "string"
                 },
@@ -35091,6 +35123,9 @@ const docTemplate = `{
                 },
                 "serviceTier": {
                     "type": "string"
+                },
+                "uncollectedUSD": {
+                    "type": "number"
                 },
                 "updatedAt": {
                     "type": "string"
@@ -35195,6 +35230,83 @@ const docTemplate = `{
                 },
                 "totalTokens": {
                     "type": "integer"
+                }
+            }
+        },
+        "UsageOverageResponse": {
+            "type": "object",
+            "required": [
+                "callCount",
+                "maxUSD",
+                "negativeBalanceUSD",
+                "negativeBalanceUsers",
+                "overdraftUSD",
+                "uncollectedUSD",
+                "users"
+            ],
+            "properties": {
+                "callCount": {
+                    "type": "integer"
+                },
+                "maxUSD": {
+                    "type": "number"
+                },
+                "negativeBalanceUSD": {
+                    "type": "number"
+                },
+                "negativeBalanceUsers": {
+                    "type": "integer"
+                },
+                "overdraftUSD": {
+                    "type": "number"
+                },
+                "uncollectedUSD": {
+                    "type": "number"
+                },
+                "users": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/UsageOverageUserResponse"
+                    }
+                }
+            }
+        },
+        "UsageOverageUserResponse": {
+            "type": "object",
+            "required": [
+                "balanceUSD",
+                "callCount",
+                "maxUSD",
+                "overdraftUSD",
+                "uncollectedUSD",
+                "userID",
+                "userLabel",
+                "username"
+            ],
+            "properties": {
+                "balanceUSD": {
+                    "type": "number"
+                },
+                "callCount": {
+                    "type": "integer"
+                },
+                "maxUSD": {
+                    "type": "number"
+                },
+                "overdraftUSD": {
+                    "type": "number"
+                },
+                "uncollectedUSD": {
+                    "type": "number"
+                },
+                "userID": {
+                    "type": "integer"
+                },
+                "userLabel": {
+                    "type": "string"
+                },
+                "username": {
+                    "type": "string"
                 }
             }
         },
@@ -35314,6 +35426,7 @@ const docTemplate = `{
         "UsageStatisticsResponse": {
             "type": "object",
             "required": [
+                "overage",
                 "range",
                 "section",
                 "topModels",
@@ -35322,6 +35435,9 @@ const docTemplate = `{
                 "trend"
             ],
             "properties": {
+                "overage": {
+                    "$ref": "#/definitions/UsageOverageResponse"
+                },
                 "range": {
                     "type": "object",
                     "required": [

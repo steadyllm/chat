@@ -53,6 +53,22 @@
     "users": "Top users",
     "total": "Total"
   },
+  "overage": {
+    "title": "Overage",
+    "description": "Cost beyond the plan quota and top-up balance. It becomes a negative balance first; past the limit it is not collected.",
+    "empty": "No overage for the current filters.",
+    "negativeBalances": "{count, plural, one {# user} other {# users}} on this site currently have a negative balance, {amount} in total.",
+    "metrics": {
+      "calls": "Calls with overage",
+      "max": "Largest single overage",
+      "overdraft": "Added to negative balance",
+      "uncollected": "Not collected"
+    },
+    "columns": {
+      "user": "User",
+      "balance": "Current balance"
+    }
+  },
   "toasts": {
     "loadFailed": "Could not load usage statistics",
     "referenceLoadFailed": "Could not load dashboard filters",

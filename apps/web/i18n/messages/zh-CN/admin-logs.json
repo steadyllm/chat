@@ -59,6 +59,7 @@
     "searchPlaceholder": "搜索用户 ID、平台模型、上游模型、上游名、绑定编码、协议、运行 ID 或错误 ID",
     "empty": "暂无调用日志",
     "filters": {
+      "overage": "有超额",
       "billingMode": "计费模式",
       "all": "全部",
       "allModels": "全部",
@@ -90,6 +91,9 @@
       "secondCount": "{count} 秒"
     },
     "billing": {
+      "overdraft": "记为负余额",
+      "uncollected": "未收取",
+      "overageBadge": "超额 {amount}",
       "cacheWrite": "缓存(写)",
       "cacheWrite5m": "缓存(写 5m)",
       "cacheWrite1h": "缓存(写 1h)",

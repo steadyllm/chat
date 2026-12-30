@@ -628,6 +628,7 @@ type BillingMetaLabels = {
   total: string;
   beforeCap: string;
   quotaReduction: string;
+  paidFromBalance: string;
   freeModelNoBilling: string;
   perCall: string;
   perSecond: string;
@@ -661,6 +662,7 @@ function useBillingMetaLabels(): BillingMetaLabels {
       total: t("total"),
       beforeCap: t("beforeCap"),
       quotaReduction: t("quotaReduction"),
+      paidFromBalance: t("paidFromBalance"),
       freeModelNoBilling: t("freeModelNoBilling"),
       perCall: t("perCall"),
       perSecond: t("perSecond"),
@@ -753,6 +755,14 @@ function billingServiceItemTableRows(entries: BillingServiceItemEntry[], labels:
 }
 
 function billingTooltipLines(item: ChatMetaMessage, labels: BillingMetaLabels, billingDisplay: BillingDisplayOptions): BillingTooltipLine[] {
+  const lines = billingChargeLines(item, labels, billingDisplay);
+  const paidFromBalance = readBillingNumber(parseBillingSnapshot(item.billingCost?.pricingSnapshotJSON), "period_balance_charged_nanousd");
+  return paidFromBalance > 0
+    ? [...lines, { type: "row", left: labels.paidFromBalance, right: formatTooltipBillingCost(nanousdToUSD(paidFromBalance), billingDisplay) }]
+    : lines;
+}
+
+function billingChargeLines(item: ChatMetaMessage, labels: BillingMetaLabels, billingDisplay: BillingDisplayOptions): BillingTooltipLine[] {
   const cost = item.billingCost;
   if (!cost) {
     return [];

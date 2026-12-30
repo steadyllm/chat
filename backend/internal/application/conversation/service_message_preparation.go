@@ -17,6 +17,7 @@ type messageSendBranchPreparation struct {
 	branchState            *messageBranchState
 	normalizedBranchReason string
 	reuseUserMessage       bool
+	compareAnswers         []compareAnswer
 }
 
 type rejectedMessageState struct {
@@ -44,6 +45,18 @@ func (s *Service) prepareMessageSendBranch(ctx context.Context, input *SendMessa
 		return nil, err
 	}
 
+	compareAnswers, err := s.resolveCompareAnswers(
+		ctx,
+		input.ConversationID,
+		input.UserID,
+		normalizedBranchReason,
+		branchState,
+		input.CompareAnswerPublicIDs,
+	)
+	if err != nil {
+		return nil, err
+	}
+
 	reuseUserMessage := branchState.ReuseUserMessage != nil
 	if reuseUserMessage {
 		input.Content = branchState.ReuseUserMessage.Content
@@ -61,6 +74,7 @@ func (s *Service) prepareMessageSendBranch(ctx context.Context, input *SendMessa
 		branchState:            branchState,
 		normalizedBranchReason: normalizedBranchReason,
 		reuseUserMessage:       reuseUserMessage,
+		compareAnswers:         compareAnswers,
 	}, nil
 }
 

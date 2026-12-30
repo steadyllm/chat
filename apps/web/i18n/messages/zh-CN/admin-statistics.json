@@ -53,6 +53,22 @@
     "users": "用户排行",
     "total": "总计"
   },
+  "overage": {
+    "title": "超额用量",
+    "description": "实际费用超过套餐额度和充值余额的部分。先记为负余额，到达上限后不再收取。",
+    "empty": "当前筛选条件下没有超额用量。",
+    "negativeBalances": "全站当前有 {count} 个用户余额为负，合计欠 {amount}。",
+    "metrics": {
+      "calls": "超额次数",
+      "max": "单次最大超额",
+      "overdraft": "记为负余额",
+      "uncollected": "未收取"
+    },
+    "columns": {
+      "user": "用户",
+      "balance": "当前余额"
+    }
+  },
   "toasts": {
     "loadFailed": "用量统计加载失败",
     "referenceLoadFailed": "仪表盘筛选项加载失败",

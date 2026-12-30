@@ -127,7 +127,13 @@ type SendMessageRequest struct {
 	HTMLVisualPromptEnabled bool           `json:"htmlVisualPrompt,omitempty"`
 	ParentMessagePublicID   string         `json:"parentMessagePublicID,omitempty" binding:"omitempty,max=32"`
 	SourceMessagePublicID   string         `json:"sourceMessagePublicID,omitempty" binding:"omitempty,max=32"`
-	BranchReason            string         `json:"branchReason,omitempty" binding:"omitempty,oneof=default retry edit"`
+	BranchReason            string         `json:"branchReason,omitempty" binding:"omitempty,oneof=default retry edit compare summary"`
+	// CompareAnswerPublicIDs 仅用于 branchReason=summary：要总结的回答 public_id，须同属一条用户消息，至少两个。
+	CompareAnswerPublicIDs []string `json:"compareAnswerPublicIDs,omitempty" binding:"max=8,dive,required,max=32"`
+	// KeepConversationModel 为 true 时本轮使用的模型不写回会话的当前模型。
+	KeepConversationModel bool `json:"keepConversationModel,omitempty"`
+	// AnnounceMessages 为 true 时流式接口在消息落库后先推送一条 messages_created 事件；旧客户端不认识该事件，因此按需开启。
+	AnnounceMessages bool `json:"announceMessages,omitempty"`
 
 	// UIComponentIDs 是本次会话勾选的交互式组件；后端据此注入组件目录提示词，不可见的 ID 被忽略。
 	UIComponentIDs []uint `json:"uiComponentIDs,omitempty" binding:"max=32"`

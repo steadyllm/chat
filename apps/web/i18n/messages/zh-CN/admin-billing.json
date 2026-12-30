@@ -16,6 +16,8 @@
     "modeDescription": "自用模式只记录用量；周期计费按订阅额度限制；按量计费按模型定价计算费用。",
     "prepaidAmount": "单次预留金额",
     "prepaidAmountDescription": "每个付费调用开始前预留的风险预算，最终仍按真实账单扣费。设为 0 时按剩余槽位动态分配可用预算，最多支持 5 个并发付费调用。",
+    "overdraftLimit": "负余额上限（美元）",
+    "overdraftLimitDescription": "实际费用超过预留时，超出部分从充值余额扣除，单个用户最多欠这个金额，下次充值时补回。再超出的部分不收取，可在后台“统计”页查看。设为 0 时余额不会变成负数。",
     "displayCurrency": "费用展示币种",
     "displayCurrencyDescription": "统一控制用户端费用展示。账务、扣费和接口字段仍按 USD / 纳美元记录。",
     "usdToCnyRate": "USD -> CNY 汇率",
@@ -76,7 +78,7 @@
       "hourMode": "小时窗口模式",
       "rollingHours": "滚动 X 小时",
       "firstUse": "首次使用开始计时",
-      "monthlyHard": "任一额度用尽后暂停收费请求。订阅用量不会扣除钱包余额。"
+      "monthlyHard": "任一额度用尽后，自动从用户的充值余额扣费。余额也用完时暂停收费请求。实际费用超出余额的部分记为负余额，上限可在上方计费配置中调整。"
     },
     "permissionGroup": "权限组",
     "permissionGroupDescription": "订阅此套餐的用户自动获得该权限组的模型访问权限。",
@@ -329,6 +331,8 @@
     "billingModeFailed": "计费方式更新失败",
     "prepaidInvalid": "单次预留金额不合法",
     "prepaidInvalidDescription": "请输入大于等于 0 的美元金额。",
+    "overdraftLimitInvalid": "负余额上限不合法",
+    "overdraftLimitInvalidDescription": "请输入 0 到 1000 之间的美元金额。",
     "usdToCnyRateInvalid": "汇率无效",
     "usdToCnyRateInvalidDescription": "请输入大于 0 的 USD -> CNY 汇率。",
     "billingConfigSaved": "计费配置已保存",

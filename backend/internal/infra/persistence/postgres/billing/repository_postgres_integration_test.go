@@ -32,7 +32,7 @@ func TestReserveUsageBalanceSerializesConcurrentPostgresRequests(t *testing.T) {
 	}
 	sqlDB.SetMaxOpenConns(8)
 	defer sqlDB.Close()
-	if err = db.AutoMigrate(&models.UsageLedger{}, &models.BillingAccount{}, &models.BalanceTransaction{}, &models.UsageReservation{}); err != nil {
+	if err = db.AutoMigrate(&models.UsageLedger{}, &models.BillingAccount{}, &models.BalanceTransaction{}, &models.UsageReservation{}, &models.SystemSetting{}); err != nil {
 		t.Fatalf("migrate billing tables: %v", err)
 	}
 
@@ -46,6 +46,7 @@ func TestReserveUsageBalanceSerializesConcurrentPostgresRequests(t *testing.T) {
 		_ = db.Where("user_id = ?", userID).Delete(&models.BillingAccount{}).Error
 	}()
 
+	setOverdraftLimit(t, db, 0)
 	repo := NewRepo(db)
 	start := make(chan struct{})
 	requestCount := domainbilling.UsageReservationMaxActivePerUser + 1
@@ -102,7 +103,7 @@ func TestQuotaWindowsSerializeConcurrentPostgresRequests(t *testing.T) {
 	}
 	sqlDB.SetMaxOpenConns(8)
 	defer sqlDB.Close()
-	if err := db.AutoMigrate(&models.BillingAccount{}, &models.UsageLedger{}, &models.BalanceTransaction{}, &models.UsageReservation{}); err != nil {
+	if err := db.AutoMigrate(&models.BillingAccount{}, &models.UsageLedger{}, &models.BalanceTransaction{}, &models.UsageReservation{}, &models.SystemSetting{}); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
@@ -125,6 +126,7 @@ func TestQuotaWindowsSerializeConcurrentPostgresRequests(t *testing.T) {
 			})
 		})
 	}
+	setOverdraftLimit(t, db, 0)
 	repo := NewRepo(db)
 	ctx := context.Background()
 	for _, tc := range []struct {
@@ -138,7 +140,7 @@ func TestQuotaWindowsSerializeConcurrentPostgresRequests(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			userID := uint(time.Now().UnixNano()%1_000_000_000) + 1
-			if err := db.Create(&models.BillingAccount{UserID: userID, Currency: "USD", BalanceNanousd: 10000, Status: "active"}).Error; err != nil {
+			if err := db.Create(&models.BillingAccount{UserID: userID, Currency: "USD", BalanceNanousd: 0, Status: "active"}).Error; err != nil {
 				t.Fatal(err)
 			}
 			defer func() {
@@ -192,13 +194,13 @@ func TestQuotaWindowsSerializeConcurrentPostgresRequests(t *testing.T) {
 			if len(admitted) != 2 || rejected != 2 {
 				t.Fatalf("expected 2 reservations and 2 quota rejections; got %d/%d", len(admitted), rejected)
 			}
-			if _, err := repo.RaiseUsageBalanceReservation(ctx, userID, admitted[0].RefNo, 61, 61); !errors.Is(err, repository.ErrQuotaExceeded) {
+			if _, _, err := repo.RaiseUsageBalanceReservation(ctx, userID, admitted[0].RefNo, 61, 61); !errors.Is(err, repository.ErrQuotaExceeded) {
 				t.Fatalf("expected quota rejection on raise; got %v", err)
 			}
 			if err := repo.ReleaseUsageBalanceReservation(ctx, userID, admitted[1].RefNo); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := repo.RaiseUsageBalanceReservation(ctx, userID, admitted[0].RefNo, 70, 70); err != nil {
+			if _, _, err := repo.RaiseUsageBalanceReservation(ctx, userID, admitted[0].RefNo, 70, 70); err != nil {
 				t.Fatal(err)
 			}
 			billingAt := time.Now().UTC().Truncate(time.Microsecond)
@@ -232,7 +234,7 @@ func TestQuotaWindowsSerializeConcurrentPostgresRequests(t *testing.T) {
 				t.Fatal(err)
 			}
 			account, err := repo.GetOrCreateBillingAccount(ctx, userID)
-			if err != nil || account.BalanceNanousd != 10000 {
+			if err != nil || account.BalanceNanousd != 0 {
 				t.Fatalf("wallet changed: %+v %v", account, err)
 			}
 		})
@@ -240,10 +242,11 @@ func TestQuotaWindowsSerializeConcurrentPostgresRequests(t *testing.T) {
 }
 
 func testPeriodPostgresConcurrency(t *testing.T, db *gorm.DB, free bool, monthly, budget int64, policy domainbilling.QuotaPolicy) {
+	setOverdraftLimit(t, db, 0)
 	repo := NewRepo(db)
 	ctx := t.Context()
 	id := uint(time.Now().UnixNano()%1_000_000_000) + 1
-	if err := db.Create(&models.BillingAccount{UserID: id, BalanceNanousd: 10000}).Error; err != nil {
+	if err := db.Create(&models.BillingAccount{UserID: id, BalanceNanousd: 0}).Error; err != nil {
 		t.Fatal(err)
 	}
 	defer func() {
@@ -296,7 +299,7 @@ func testPeriodPostgresConcurrency(t *testing.T, db *gorm.DB, free bool, monthly
 		if r.BalanceNanousd != 0 || r.PeriodCreditNanousd != share {
 			t.Fatalf("unexpected hold: %+v", r)
 		}
-		if _, err := repo.RaiseUsageBalanceReservation(ctx, id, r.RefNo, share+1, share+1); !errors.Is(err, repository.ErrQuotaExceeded) {
+		if _, _, err := repo.RaiseUsageBalanceReservation(ctx, id, r.RefNo, share+1, share+1); !errors.Is(err, repository.ErrQuotaExceeded) {
 			t.Fatalf("raise consumed another reservation: %v", err)
 		}
 	}
@@ -315,7 +318,7 @@ func testPeriodPostgresConcurrency(t *testing.T, db *gorm.DB, free bool, monthly
 					t.Error(err)
 					return
 				}
-				if ledger.BilledNanousd != share || ledger.BalanceAfterNanousd == nil || *ledger.BalanceAfterNanousd != 10000 {
+				if ledger.BilledNanousd != share || ledger.BalanceAfterNanousd == nil || *ledger.BalanceAfterNanousd != 0 {
 					t.Errorf("unexpected settlement: %+v", ledger)
 				}
 			}

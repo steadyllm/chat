@@ -95,7 +95,7 @@
   "billing": {
     "insufficientBalance": "Insufficient balance.",
     "insufficientFunds": "Insufficient balance.",
-    "periodCreditExceeded": "Subscription quota is insufficient. Check your remaining usage and recovery time on the subscription page.",
+    "periodCreditExceeded": "Your plan quota and top-up balance cannot cover this request. Top up to continue, or check when your quota recovers on the subscription page.",
     "concurrencyLimitExceeded": "Up to 5 paid requests can run at the same time.",
     "reservationConflict": "This request has already been submitted.",
     "invalidPlan": "Invalid billing plan.",
@@ -132,7 +132,7 @@
     "invalidSubscriptionExpiry": "Invalid subscription expiry.",
     "invalidSubscriptionTier": "Invalid subscription tier.",
     "paymentRequired": "Payment is required.",
-    "periodCreditExceeded": "Period credit has been exhausted.",
+    "periodCreditExceeded": "Your plan quota and top-up balance cannot cover this request. Top up to continue, or check when your quota recovers on the subscription page.",
     "pricingRequired": "Model pricing is required.",
     "subscriptionExpiryRequired": "Subscription expiry is required."
   },

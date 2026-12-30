@@ -15,6 +15,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { resolveModelOptionLabel } from "@/entities/model";
 import { ConversationShareDialog, sharePatchFromDTO, useSidebarConversationField } from "@/entities/conversation";
 import { ChatArea, ChatAreaLoadError, ChatAreaSkeleton } from "@/features/chat/components/sections/chat-area";
 import { ChatArtifactWorkspace } from "@/features/chat/components/sections/chat-artifact";
@@ -44,6 +45,7 @@ import {
 } from "@/features/chat/hooks/use-chat-composer-state";
 import { useChatData } from "@/features/chat/hooks/use-chat-data";
 import { useChatModelOptions } from "@/features/chat/hooks/use-chat-model-options";
+import { useChatComparePreferences } from "@/features/chat/hooks/use-chat-compare-preferences";
 import { useChatRuntime } from "@/features/chat/hooks/use-chat-runtime";
 import { useChatScreenshot } from "@/features/chat/hooks/use-chat-screenshot";
 import { useChatLoadedConversation } from "@/features/chat/hooks/use-chat-loaded-conversation";
@@ -53,6 +55,7 @@ import { useChatConversationDefaults } from "@/features/chat/hooks/use-chat-conv
 import { useChatTemporaryRuntime } from "@/features/chat/hooks/use-chat-temporary-runtime";
 import { useChatUIBlockStateRuntime } from "@/features/chat/hooks/use-chat-ui-block-state";
 import { filterAvailableMCPToolIDs } from "@/features/chat/model/chat-mcp-tool-defaults";
+import { isCompareChatModel, withComparedMessages } from "@/features/chat/model/chat-compare";
 import type { ChatAreaMessage, } from "@/features/chat/types/messages";
 import { useSettingsChatPreferences } from "@/features/settings";
 import { cn } from "@/lib/utils";
@@ -422,6 +425,7 @@ export function AppChatArea() {
   // Interactive component state lives above both runtimes: persistent chats write
   // it per message, temporary chats only send it with the next turn.
   const uiBlockState = useChatUIBlockStateRuntime();
+  const compare = useChatComparePreferences(modelOptions, selectedPlatformModelName);
   const {
     currentLeafMessage,
     onCycleMessageBranch,
@@ -443,6 +447,9 @@ export function AppChatArea() {
     visibleMessageCount,
     visibleMessages,
     isConversationMode,
+    compareTurns,
+    onSelectMessageBranch,
+    onSummarizeCompareTurn,
   } = useChatRuntime({
     conversationID,
     resetToken: newConversationRevision,
@@ -481,6 +488,8 @@ export function AppChatArea() {
     resumingActivityLabel,
     resumingRunID,
     collectUIStates: uiBlockState.collectTurnUIStates,
+    compareModels: compare.compareModels,
+    autoCompareSummary: compare.autoSummary,
   });
   const generating = sending;
   const uploadDropDisabled = loading || uploading;
@@ -691,14 +700,18 @@ export function AppChatArea() {
     () => ({ store: uiBlockState.store, conversationPublicID: temporaryMode ? null : conversationID }),
     [conversationID, temporaryMode, uiBlockState.store],
   );
+  const artifactMessages = React.useMemo(
+    () => (temporaryMode ? displayMessages : withComparedMessages(displayMessages, compareTurns)),
+    [compareTurns, displayMessages, temporaryMode],
+  );
   const artifactWorkspace = useChatArtifacts({
     scopeKey: conversationID,
     transient: temporaryMode,
-    messages: displayMessages,
+    messages: artifactMessages,
   });
   const { workspaceRef, artifactResizing, onArtifactResizeStart } = useChatArtifactResize(artifactWorkspace);
   const activeBlock = artifactWorkspace.activeBlock;
-  const activeBlockMessage = activeBlock ? displayMessages.find((message) => message.key === activeBlock.messageKey) : undefined;
+  const activeBlockMessage = activeBlock ? artifactMessages.find((message) => message.key === activeBlock.messageKey) : undefined;
   const blockPanel = activeBlock ? (
     <ChatUIBlockPanel
       message={activeBlockMessage}
@@ -799,6 +812,15 @@ export function AppChatArea() {
     modelLoading: modelsLoading,
     dropActive: fileDragActive,
     temporaryMode,
+    // Temporary chats keep one linear history in the browser, so they have no sibling answers.
+    compare: temporaryMode
+      ? undefined
+      : {
+          models: compare.compareModels,
+          onModelsChange: compare.setCompareModels,
+          autoSummary: compare.autoSummary,
+          onAutoSummaryChange: compare.setAutoSummary,
+        },
     autoFocusKey: conversationID ?? `${conversationKey}:${newConversationRevision}`,
     onDraftChange: setDraft,
     onModelChange: setSelectedPlatformModelName,
@@ -829,6 +851,15 @@ export function AppChatArea() {
   const isConversationLoadFailed = !temporaryMode && Boolean(conversationID) && !loading && errorMsg.trim().length > 0 && visibleMessageCount === 0;
   const shouldUseCenteredComposer =
     !isConversationLoading && !isConversationLoadFailed && !composerConversationMode && displayMessages.length === 0;
+  const missingComparePanes = compare.paneCount - 1 - compare.compareModels.length;
+  const compareHint = temporaryMode || compare.paneCount === 1 || modelsLoading || !selectedModel || !isCompareChatModel(selectedModel)
+    ? ""
+    : [
+        t("compare.paneModels", {
+          models: [selectedPlatformModelName, ...compare.compareModels].map((name) => resolveModelOptionLabel(name)).join(t("compare.modelSeparator")),
+        }),
+        missingComparePanes > 0 ? t("compare.fewerModels", { count: compare.compareModels.length + 1 }) : "",
+      ].join(" ");
   const modeControl = !conversationID ? (
     <TemporaryChatModeControl
       active={temporaryMode}
@@ -863,6 +894,7 @@ export function AppChatArea() {
             contentWidthClassName={chatContentWidthClassName}
           >
             <ChatInput {...chatInputProps} />
+            {compareHint ? <p className="mt-3 px-3 text-xs leading-5 text-muted-foreground">{compareHint}</p> : null}
           </ChatEmptyState>
         </div>
       ) : (
@@ -890,6 +922,9 @@ export function AppChatArea() {
                   starred={activeConversationStarred}
                   canOperateConversation={temporaryMode ? false : canOperateConversation}
                   messages={displayMessages}
+                  compareTurns={temporaryMode ? undefined : compareTurns}
+                  onSelectMessageBranch={temporaryMode ? undefined : onSelectMessageBranch}
+                  onSummarizeCompareTurn={temporaryMode ? undefined : onSummarizeCompareTurn}
                   attachmentContentLoader={temporaryMode ? temporaryRuntime.loadAttachmentContent : undefined}
                   persistMessageFeedback={!temporaryMode}
                   uiBlockState={chatUIBlockState}

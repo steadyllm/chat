@@ -22,6 +22,7 @@ import {
 import type { AssistantReaction } from "@/features/chat/components/message/message-meta";
 import { ChatMessageUser } from "@/features/chat/components/message/message-user";
 import type { SendShortcut } from "@/features/settings";
+import { ChatCompareTurnView } from "@/features/chat/components/sections/chat-compare-turn";
 import { ChatLabel } from "@/features/chat/components/sections/chat-label";
 import {
   ChatMessagePositionRail,
@@ -33,6 +34,7 @@ import { useChatMessageFeedback } from "@/features/chat/hooks/use-chat-message-f
 import { useChatUIBlockStateBinding } from "@/features/chat/hooks/use-chat-ui-block-state";
 import type { OpenCodeArtifactInput } from "@/features/chat/model/chat-artifacts";
 import type { ChatUIBlockStateStore } from "@/features/chat/model/chat-ui-block-state-store";
+import { type ChatCompareTurn, isLiveMessage, withComparedMessages } from "@/features/chat/model/chat-compare";
 import { areChatAreaMessagesRenderEqual } from "@/features/chat/model/chat-message-render";
 import { MAX_SCREENSHOT_MESSAGES } from "@/features/chat/model/conversation-screenshot";
 import type { ChatModelOption } from "@/features/chat/types/chat-runtime";
@@ -92,6 +94,10 @@ type ChatAreaProps = {
   starred: boolean;
   canOperateConversation: boolean;
   messages: ChatAreaMessage[];
+  // Turns answered by several models, keyed by the visible answer's public ID.
+  compareTurns?: ReadonlyMap<string, ChatCompareTurn>;
+  onSelectMessageBranch?: (message: ChatAreaMessage) => void;
+  onSummarizeCompareTurn?: (turn: ChatCompareTurn) => Promise<void> | void;
   messagesReadOnly?: boolean;
   persistMessageFeedback?: boolean;
   // Interactive component state. Absent: blocks keep plain local state.
@@ -514,6 +520,9 @@ export function ChatArea({
   starred,
   canOperateConversation,
   messages,
+  compareTurns,
+  onSelectMessageBranch,
+  onSummarizeCompareTurn,
   messagesReadOnly = false,
   persistMessageFeedback = true,
   uiBlockState,
@@ -566,7 +575,8 @@ export function ChatArea({
   screenshot,
 }: ChatAreaProps) {
   const t = useTranslations("chat");
-  const { getReaction, onReactAssistantMessage } = useChatMessageFeedback(messages, {
+  const messagesWithCompared = React.useMemo(() => withComparedMessages(messages, compareTurns), [compareTurns, messages]);
+  const { getReaction, onReactAssistantMessage } = useChatMessageFeedback(messagesWithCompared, {
     persist: persistMessageFeedback,
   });
   const stableOnRetryUserMessage = useStableEvent(onRetryUserMessage);
@@ -614,7 +624,12 @@ export function ChatArea({
   const liveUserScrollKey = React.useMemo(() => {
     let liveMessageIndex = -1;
     for (let index = messages.length - 1; index >= 0; index -= 1) {
-      if (messages[index]?.isPending || messages[index]?.isStreaming) {
+      const message = messages[index];
+      const turn = compareTurns?.get(message.publicID);
+      const live = turn
+        ? [...turn.columns, turn.summary].some((column) => column?.versions.some(isLiveMessage))
+        : message.isPending || message.isStreaming;
+      if (live) {
         liveMessageIndex = index;
         break;
       }
@@ -625,7 +640,7 @@ export function ChatArea({
       }
     }
     return "";
-  }, [messages]);
+  }, [compareTurns, messages]);
 
   return (
     <>
@@ -690,7 +705,7 @@ export function ChatArea({
             <LiveMessageFollower activeKey={liveUserScrollKey} />
             <MessageScrollerViewport
               ref={messageViewportBoundaryRef}
-              className="px-3 pt-2 has-data-[screenshot-capturing=true]:pb-8 md:px-6"
+              className="@container px-3 pt-2 has-data-[screenshot-capturing=true]:pb-8 md:px-6"
               onScroll={onScroll}
             >
               <MessageScrollerContent
@@ -710,54 +725,72 @@ export function ChatArea({
                   const publicID = item.publicID?.trim() ?? "";
                   const selectable = selectionMode && Boolean(publicID) && !item.isPending;
                   const isSelected = selectable && (screenshot?.selectedIDs.has(publicID) ?? false);
-                  const screenshotTimestamp = formatScreenshotMessageTimestamp(
-                    item.role === "assistant" ? item.updatedAt || item.createdAt : item.createdAt,
-                    (key, values) => timeT(key, values),
-                  );
+                  const compareTurn = item.role === "assistant" ? compareTurns?.get(publicID) : undefined;
+                  const renderRow = (
+                    item: ChatAreaMessage,
+                    onCycleVersion?: (parentPublicID: string | null, direction: "previous" | "next") => void,
+                  ) => {
+                    const screenshotTimestamp = formatScreenshotMessageTimestamp(
+                      item.role === "assistant" ? item.updatedAt || item.createdAt : item.createdAt,
+                      (key, values) => timeT(key, values),
+                    );
 
-                  const row = (
-                    <ChatMessageRow
-                      item={item}
-                      uiBlockStateStore={uiBlockState?.store}
-                      uiBlockStateConversationID={uiBlockState?.conversationPublicID ?? null}
+                    return (
+                      <ChatMessageRow
+                        item={item}
+                        uiBlockStateStore={uiBlockState?.store}
+                        uiBlockStateConversationID={uiBlockState?.conversationPublicID ?? null}
+                        busy={busy}
+                        readOnly={messagesReadOnly}
+                        reaction={getReaction(item)}
+                        onRetryUserMessage={stableOnRetryUserMessage}
+                        onRetryAssistantMessage={stableOnRetryAssistantMessage}
+                        onContinueAssistantMessage={onContinueAssistantMessage ? stableOnContinueAssistantMessage : undefined}
+                        onEditAssistantMessage={stableOnEditAssistantMessage}
+                        onEditUserMessage={stableOnEditUserMessage}
+                        onForkMessage={onForkMessage ? stableOnForkMessage : undefined}
+                        onDeleteMessage={onDeleteMessage ? stableOnDeleteMessage : undefined}
+                        modelOptions={modelOptions}
+                        selectedPlatformModelName={selectedPlatformModelName}
+                        onModelChange={stableOnModelChange}
+                        onModelCatalogRefresh={onModelCatalogRefresh ? stableOnModelCatalogRefresh : undefined}
+                        attachmentContentLoader={attachmentContentLoader}
+                        onEditImageAttachment={editImageAttachmentHandler}
+                        onExtendVideoAttachment={extendVideoAttachmentHandler}
+                        onCycleMessageBranch={onCycleVersion ?? stableOnCycleMessageBranch}
+                        onReactAssistantMessage={stableOnReactAssistantMessage}
+                        onOpenCodeArtifact={onOpenCodeArtifact}
+                        onOpenUIBlock={onOpenUIBlock}
+                        markdownRender={markdownRender}
+                        autoExpandThinking={autoExpandThinking}
+                        autoExpandToolCalls={autoExpandToolCalls}
+                        allowFullToolResults={allowFullToolResults}
+                        showModelInfo={showModelInfo}
+                        showLatency={showLatency}
+                        showTokenUsage={showTokenUsage}
+                        showBillingCost={showBillingCost}
+                        showProcessTrace={showProcessTrace}
+                        sendShortcut={sendShortcut}
+                        billingDisplayCurrency={billingDisplayCurrency}
+                        billingDisplayUsdToCnyRate={billingDisplayUsdToCnyRate}
+                        contentWidthClassName={contentWidthClassName}
+                        screenshotMetaAlign={item.role === "user" ? "end" : "start"}
+                        screenshotMetaModelName={item.role === "assistant" ? item.platformModelName?.trim() || "" : ""}
+                        screenshotMetaTimestamp={screenshotTimestamp}
+                      />
+                    );
+                  };
+                  const row = compareTurn ? (
+                    <ChatCompareTurnView
+                      turn={compareTurn}
                       busy={busy}
                       readOnly={messagesReadOnly}
-                      reaction={getReaction(item)}
-                      onRetryUserMessage={stableOnRetryUserMessage}
-                      onRetryAssistantMessage={stableOnRetryAssistantMessage}
-                      onContinueAssistantMessage={onContinueAssistantMessage ? stableOnContinueAssistantMessage : undefined}
-                      onEditAssistantMessage={stableOnEditAssistantMessage}
-                      onEditUserMessage={stableOnEditUserMessage}
-                      onForkMessage={onForkMessage ? stableOnForkMessage : undefined}
-                      onDeleteMessage={onDeleteMessage ? stableOnDeleteMessage : undefined}
-                      modelOptions={modelOptions}
-                      selectedPlatformModelName={selectedPlatformModelName}
-                      onModelChange={stableOnModelChange}
-                      onModelCatalogRefresh={onModelCatalogRefresh ? stableOnModelCatalogRefresh : undefined}
-                      attachmentContentLoader={attachmentContentLoader}
-                      onEditImageAttachment={editImageAttachmentHandler}
-                      onExtendVideoAttachment={extendVideoAttachmentHandler}
-                      onCycleMessageBranch={stableOnCycleMessageBranch}
-                      onReactAssistantMessage={stableOnReactAssistantMessage}
-                      onOpenCodeArtifact={onOpenCodeArtifact}
-                      onOpenUIBlock={onOpenUIBlock}
-                      markdownRender={markdownRender}
-                      autoExpandThinking={autoExpandThinking}
-                      autoExpandToolCalls={autoExpandToolCalls}
-                      allowFullToolResults={allowFullToolResults}
-                      showModelInfo={showModelInfo}
-                      showLatency={showLatency}
-                      showTokenUsage={showTokenUsage}
-                      showBillingCost={showBillingCost}
-                      showProcessTrace={showProcessTrace}
-                      sendShortcut={sendShortcut}
-                      billingDisplayCurrency={billingDisplayCurrency}
-                      billingDisplayUsdToCnyRate={billingDisplayUsdToCnyRate}
-                      contentWidthClassName={contentWidthClassName}
-                      screenshotMetaAlign={item.role === "user" ? "end" : "start"}
-                      screenshotMetaModelName={item.role === "assistant" ? item.platformModelName?.trim() || "" : ""}
-                      screenshotMetaTimestamp={screenshotTimestamp}
+                      renderMessage={(message, onCycle) => renderRow(message, (_parent, direction) => onCycle(direction))}
+                      onSelectMessage={onSelectMessageBranch}
+                      onSummarize={onSummarizeCompareTurn}
                     />
+                  ) : (
+                    renderRow(item)
                   );
 
                   const rowContent = selectable ? (
@@ -813,7 +846,7 @@ export function ChatArea({
 
                   return (
                     <MessageScrollerItem
-                      key={item.key}
+                      key={compareTurn?.key ?? item.key}
                       messageId={chatMessageScrollerID(item)}
                       className={spacingClass}
                       data-screenshot-message-row="true"

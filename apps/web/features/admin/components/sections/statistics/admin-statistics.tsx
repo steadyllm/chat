@@ -7,7 +7,6 @@ import { useLocale, useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Separator } from "@/components/ui/separator";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AdminDateRangeFilter } from "@/features/admin/components/shared/date-range-filter";
 import type {
@@ -29,35 +28,11 @@ import {
   StatisticsUserRankingChart,
 } from "./statistics-charts";
 import { AdminModerationStatisticsSection } from "./statistics-moderation";
+import { AdminOverageStatisticsSection } from "./statistics-overage";
+import { MetricCard } from "./statistics-metric-card";
 import { FeatureGate } from "@/shared/capabilities";
 
 const ALL_MODELS_VALUE = "__all_models__";
-
-function MetricCard({
-  label,
-  value,
-  icon,
-  loading,
-}: {
-  label: string;
-  value: string;
-  icon: React.ReactNode;
-  loading: boolean;
-}) {
-  return (
-    <div className="min-w-0 rounded-md bg-muted/35 px-3 py-3.5 md:px-4 md:py-4">
-      <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        <span className="text-foreground/55">{icon}</span>
-        <span>{label}</span>
-      </div>
-      {loading ? (
-        <Skeleton className="mt-3 h-7 w-28" />
-      ) : (
-        <p className="mt-2 truncate text-base font-semibold tabular-nums text-foreground md:text-lg">{value}</p>
-      )}
-    </div>
-  );
-}
 
 function emptyMetrics(): AdminUsageStatisticsMetricsDTO {
   return {
@@ -395,6 +370,16 @@ export function AdminStatisticsPage() {
           />
         </div>
       </section>
+
+      <FeatureGate feature="billingGating">
+        <Separator className="mx-1 my-10" />
+
+        <AdminOverageStatisticsSection
+          overage={statistics.statistics?.overage ?? null}
+          billingDisplay={statistics.billingDisplay}
+          loading={initialLoading}
+        />
+      </FeatureGate>
 
       <FeatureGate feature="contentModeration">
         <Separator className="mx-1 my-10" />

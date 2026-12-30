@@ -429,23 +429,25 @@ export function buildVisibleMessages(
     if (item.role !== "assistant") {
       return item;
     }
-    // Assistant-only retries reuse the original user message, but own the
-    // prompt-side usage for their generation. A zero value is authoritative
-    // and must not fall back to the reused user's first-run usage.
-    if (item.branchReason === "retry" && item.sourcePublicID?.trim()) {
-      return item;
-    }
-    const previous = index > 0 ? withBranchNavigators[index - 1] : null;
-    if (previous?.role !== "user") {
-      return item;
-    }
-    return {
-      ...item,
-      inputTokens: item.inputTokens && item.inputTokens > 0 ? item.inputTokens : previous.inputTokens,
-      cacheReadTokens: item.cacheReadTokens && item.cacheReadTokens > 0 ? item.cacheReadTokens : previous.cacheReadTokens,
-      cacheWriteTokens: item.cacheWriteTokens && item.cacheWriteTokens > 0 ? item.cacheWriteTokens : previous.cacheWriteTokens,
-    };
+    return withInheritedInputUsage(item, index > 0 ? withBranchNavigators[index - 1] : null);
   });
+}
+
+export function withInheritedInputUsage(item: ChatAreaMessage, user: ChatAreaMessage | null): ChatAreaMessage {
+  // Answers that reuse an existing user message (retries, compared models, summaries)
+  // own the prompt-side usage for their generation. A zero value is authoritative
+  // and must not fall back to the reused user's first-run usage.
+  const reusesUserMessage =
+    item.branchReason === "retry" || item.branchReason === "compare" || item.branchReason === "summary";
+  if ((reusesUserMessage && item.sourcePublicID?.trim()) || user?.role !== "user") {
+    return item;
+  }
+  return {
+    ...item,
+    inputTokens: item.inputTokens && item.inputTokens > 0 ? item.inputTokens : user.inputTokens,
+    cacheReadTokens: item.cacheReadTokens && item.cacheReadTokens > 0 ? item.cacheReadTokens : user.cacheReadTokens,
+    cacheWriteTokens: item.cacheWriteTokens && item.cacheWriteTokens > 0 ? item.cacheWriteTokens : user.cacheWriteTokens,
+  };
 }
 
 function buildTailVisibleMessages(messages: ChatAreaMessage[]): ChatAreaMessage[] {

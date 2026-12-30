@@ -64,6 +64,8 @@ export function useChatSubmitStream({
   onConversationRunFinished,
   onConversationRunStarted,
   resumeGenerationActive,
+  compareModels,
+  autoCompareSummary,
   collectUIStates,
 }: {
   conversationID: string | null;
@@ -111,6 +113,8 @@ export function useChatSubmitStream({
   onConversationRunFinished?: (runID: string) => void;
   onConversationRunStarted?: (runID: string, conversationPublicID: string) => void;
   resumeGenerationActive?: boolean;
+  compareModels: string[];
+  autoCompareSummary: boolean;
   collectUIStates?: (messages: readonly ChatAreaMessage[]) => MessageUIStateInput[];
 }) {
   const streamBuffer = useChatStreamBuffer({
@@ -170,6 +174,8 @@ export function useChatSubmitStream({
     onConversationRunFinished,
     onConversationRunStarted,
     resumeGenerationActive,
+    compareModels,
+    autoCompareSummary,
     collectUIStates,
   });
 

@@ -27,6 +27,7 @@ import type {
   MediaImageRequest,
   MediaVideoExtensionRequest,
   MediaVideoRequest,
+  MessageBranchReason,
   MessageUIStateInput,
   SendMessageRequest,
   SendMessageResult,
@@ -82,6 +83,9 @@ export function useChatRunStream({
       parentMessagePublicID,
       sourceMessagePublicID,
       branchReason,
+      compareAnswerPublicIDs,
+      keepConversationModel,
+      onMessagesCreated,
       assistantOnlyBranch,
       signal,
     }: {
@@ -102,13 +106,17 @@ export function useChatRunStream({
       htmlVisualPromptEnabled: boolean;
       parentMessagePublicID: string | null;
       sourceMessagePublicID: string | null;
-      branchReason: "default" | "retry" | "edit";
+      branchReason: MessageBranchReason;
+      compareAnswerPublicIDs?: string[];
+      keepConversationModel?: boolean;
+      onMessagesCreated?: ConversationStreamOptions["onMessagesCreated"];
       assistantOnlyBranch: boolean;
       signal: AbortSignal;
     }): Promise<SendMessageResult> => {
       let terminalStreamError: Extract<StreamMessageEvent, { type: "error" }> | null = null;
       const streamOptions: ConversationStreamOptions = {
         signal,
+        onMessagesCreated,
         onTerminal: () => {
           onConversationRunFinished?.(clientRunID);
         },
@@ -249,12 +257,14 @@ export function useChatRunStream({
         fileIDs: effectiveAttachments.length > 0 ? effectiveAttachments.map((item) => item.fileID) : undefined,
         parentMessagePublicID: parentMessagePublicID || undefined,
         sourceMessagePublicID: sourceMessagePublicID || undefined,
-        branchReason,
       };
+      // Media requests know only these reasons; compared answers and summaries are always chat.
+      const mediaBranchReason = branchReason === "compare" || branchReason === "summary" ? "retry" : branchReason;
       let completed: SendMessageResult;
       if (submitTask === "chat") {
         const chatPayload: SendMessageRequest = {
           ...commonStreamPayload,
+          branchReason,
           contentType: effectiveAttachments.length > 0 ? "mixed" : "text",
           content,
           controls,
@@ -264,12 +274,16 @@ export function useChatRunStream({
           htmlVisualPrompt: htmlVisualPromptEnabled || undefined,
           uiComponentIDs: uiComponentIDs.length > 0 ? uiComponentIDs : undefined,
           uiBlockVersion: uiComponentIDs.length > 0 ? UI_BLOCK_FORMAT_VERSION : undefined,
+          compareAnswerPublicIDs,
+          keepConversationModel: keepConversationModel || undefined,
+          announceMessages: onMessagesCreated ? true : undefined,
           uiStates: uiStates && uiStates.length > 0 ? uiStates : undefined,
         };
         completed = await streamConversationMessage(token, conversationID, chatPayload, streamOptions);
       } else if (submitTask === "video_generation") {
         const mediaPayload: MediaVideoRequest = {
           ...commonStreamPayload,
+          branchReason: mediaBranchReason,
           prompt: content,
         };
         completed = await streamVideoGeneration(token, conversationID, mediaPayload, streamOptions);
@@ -284,7 +298,7 @@ export function useChatRunStream({
           clientRunID: commonStreamPayload.clientRunID,
           parentMessagePublicID: commonStreamPayload.parentMessagePublicID,
           sourceMessagePublicID: commonStreamPayload.sourceMessagePublicID,
-          branchReason: commonStreamPayload.branchReason,
+          branchReason: mediaBranchReason,
           prompt: content,
           sourceVideoFileID,
         };
@@ -292,6 +306,7 @@ export function useChatRunStream({
       } else {
         const mediaPayload: MediaImageRequest = {
           ...commonStreamPayload,
+          branchReason: mediaBranchReason,
           prompt: content,
         };
         completed =

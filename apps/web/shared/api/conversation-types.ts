@@ -87,6 +87,10 @@ export type ConversationProjectDTO = Omit<ConversationProjectResponse, "mcpDefau
   mcpDefaultMode: ConversationProjectMCPDefaultMode;
 };
 
+// "compare" and "summary" are sibling answers to one user message: other models side by side, and their summary.
+export const MESSAGE_BRANCH_REASONS = ["default", "retry", "edit", "compare", "summary"] as const;
+export type MessageBranchReason = (typeof MESSAGE_BRANCH_REASONS)[number];
+
 export type MessageDTO = Omit<
   MessageResponse,
   | "billingCost"
@@ -96,7 +100,7 @@ export type MessageDTO = Omit<
   | "processTrace"
   | "upstreamModelName"
 > & {
-  branchReason: "default" | "retry" | "edit";
+  branchReason: MessageBranchReason;
   platformModelName?: string;
   upstreamModelName?: string;
   modelVendor?: string;
@@ -243,7 +247,8 @@ export type TemporaryChatUIStateInput = Omit<ContractTemporaryChatUIStateRequest
   state: MessageUIStateValue;
 };
 
-export type SendMessageRequest = Omit<ContractSendMessageRequest, "options" | "uiStates"> & {
+export type SendMessageRequest = Omit<ContractSendMessageRequest, "compareAnswerPublicIDs" | "options" | "uiStates"> & {
+  compareAnswerPublicIDs?: string[];
   options?: ConversationOptions;
   uiStates?: MessageUIStateInput[];
 };
@@ -293,6 +298,13 @@ export type TemporaryChatMessageRequest = Omit<ContractTemporaryChatMessageReque
 };
 
 export type StreamMessageEvent =
+  | {
+      // Sent only when the request set `announceMessages`, and only on the original connection.
+      type: "messages_created";
+      seq?: number;
+      userMessagePublicID: string;
+      assistantMessagePublicID: string;
+    }
   | {
       type: "file_proc";
       seq?: number;

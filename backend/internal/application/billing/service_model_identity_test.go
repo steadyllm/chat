@@ -383,10 +383,10 @@ func (r *billingRepositoryStub) ReserveUsageBalance(_ context.Context, input dom
 		Mode:   input.Mode,
 	}, nil
 }
-func (r *billingRepositoryStub) RaiseUsageBalanceReservation(_ context.Context, _ uint, refNo string, requiredNanousd, preferredNanousd int64) (int64, error) {
+func (r *billingRepositoryStub) RaiseUsageBalanceReservation(_ context.Context, _ uint, refNo string, requiredNanousd, preferredNanousd int64) (int64, int64, error) {
 	r.raisedReservationRefNo = refNo
 	r.raisedReservationNanousd = requiredNanousd
-	return preferredNanousd, r.raiseReservationErr
+	return preferredNanousd, 0, r.raiseReservationErr
 }
 func (r *billingRepositoryStub) RenewUsageBalanceReservation(context.Context, uint, string) error {
 	panic("not used")

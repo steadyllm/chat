@@ -176,6 +176,7 @@ function normalizeProcessTrace(trace: unknown): MessageProcessTraceDTO | undefin
 }
 
 const STREAM_MESSAGE_EVENT_TYPES = [
+  "messages_created",
   "file_proc",
   "rag_search",
   "process_update",
@@ -323,6 +324,11 @@ function handleStreamEvent(event: ParsedStreamEvent, options: ConversationStream
   const seq = streamEventSeq(event);
   if (seq > 0) {
     options.onEventSeq?.(seq);
+  }
+
+  if (event.type === "messages_created") {
+    options.onMessagesCreated?.(event);
+    return null;
   }
 
   if (event.type === "file_proc") {
@@ -1300,6 +1306,7 @@ export type ConversationStreamOptions = {
   signal?: AbortSignal;
   afterSeq?: number;
   onEventSeq?: (seq: number) => void;
+  onMessagesCreated?: (event: Extract<StreamMessageEvent, { type: "messages_created" }>) => void;
   onDelta?: (delta: string) => void;
   onTextSnapshot?: (content: string) => void;
   onFileProc?: (message: string) => void;

@@ -27,9 +27,9 @@ type BillingRepository interface {
 	AddUsageAndSettleBalance(ctx context.Context, usage *domainbilling.UsageLedger, reservation *domainbilling.UsageBalanceReservation) error
 	SettlePeriodUsage(ctx context.Context, usage *domainbilling.UsageLedger, periodStart time.Time, periodEnd time.Time, periodCreditNanousd int64, reservation *domainbilling.UsageBalanceReservation, unreservedPolicy domainbilling.QuotaPolicy) error
 	ReserveUsageBalance(ctx context.Context, input domainbilling.UsageBalanceReservationRequest) (*domainbilling.UsageBalanceReservation, error)
-	// RaiseUsageBalanceReservation 尽量将预留提高到 preferredNanousd 并返回实际预留额。
+	// RaiseUsageBalanceReservation 尽量将预留提高到 preferredNanousd ，返回实际预留的套餐额度与充值余额。
 	// 无法满足 requiredNanousd 时，订阅返回 ErrQuotaExceeded，按量计费返回 ErrInsufficientBalance。
-	RaiseUsageBalanceReservation(ctx context.Context, userID uint, refNo string, requiredNanousd, preferredNanousd int64) (int64, error)
+	RaiseUsageBalanceReservation(ctx context.Context, userID uint, refNo string, requiredNanousd, preferredNanousd int64) (creditNanousd, balanceNanousd int64, err error)
 	RenewUsageBalanceReservation(ctx context.Context, userID uint, refNo string) error
 	ReleaseUsageBalanceReservation(ctx context.Context, userID uint, refNo string) error
 	MarkUsageReservationReconciliationRequired(ctx context.Context, userID uint, refNo string, failureCode string) error

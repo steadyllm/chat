@@ -253,9 +253,9 @@ func TestFreeAuthorizationUsesEffectivePlanPolicy(t *testing.T) {
 func TestPeriodCompletionBudgetRaisesOnlyWithinQuota(t *testing.T) {
 	repo := &billingRepositoryStub{mode: "period", raiseReservationErr: repository.ErrQuotaExceeded}
 	svc := NewService(repo)
-	auth := &domainbilling.UsageAuthorization{Mode: "period", Reservation: &domainbilling.UsageBalanceReservation{Mode: "period", PeriodCreditNanousd: 500, BalanceNanousd: 10_000}}
+	auth := &domainbilling.UsageAuthorization{Mode: "period", Reservation: &domainbilling.UsageBalanceReservation{Mode: "period", PeriodCreditNanousd: 500}}
 	if err := svc.EnsurePeriodCompletionBudget(t.Context(), auth, 600, 40_000_000); !errors.Is(err, ErrPeriodCreditExceeded) || repo.raisedReservationNanousd != 640 || auth.Reservation.PeriodCreditNanousd != 500 {
-		t.Fatalf("wallet fallback or invalid raise: %v %+v", err, auth.Reservation)
+		t.Fatalf("invalid raise: %v %+v", err, auth.Reservation)
 	}
 	repo.raiseReservationErr = nil
 	if err := svc.EnsurePeriodCompletionBudget(t.Context(), auth, 600, 40_000_000); err != nil || auth.Reservation.PeriodCreditNanousd != 1100 {

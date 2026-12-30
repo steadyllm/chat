@@ -10,11 +10,11 @@ import (
 	"gorm.io/gorm"
 )
 
-// Count the entire outstanding paid reservation, including wallet-funded usage.
+// Wallet holds never consume subscription windows, so count only the credit.
 // Conservatively hold in-flight/reconciliation budgets even across boundaries.
 func sumActiveQuotaReservations(tx *gorm.DB, userID, excludeID uint, now time.Time) (int64, error) {
 	query := tx.Model(&models.UsageReservation{}).
-		Select("COALESCE(SUM(balance_nanousd + period_credit_nanousd), 0)").
+		Select("COALESCE(SUM(period_credit_nanousd), 0)").
 		Where("user_id = ? AND ((status = ? AND expires_at > ?) OR status = ?)", userID,
 			domainbilling.UsageReservationStatusActive, now, domainbilling.UsageReservationStatusReconciliation)
 	if excludeID > 0 {
@@ -37,13 +37,13 @@ func quotaWindows(tx *gorm.DB, account *models.BillingAccount, policy domainbill
 	for i := range windows {
 		w := &windows[i]
 		w.ReservedNanousd = reserved
-		query := tx.Model(&models.UsageLedger{}).Where("user_id = ? AND is_free_model = ? AND billed_nanousd > 0", account.UserID, false)
+		query := tx.Model(&models.UsageLedger{}).Where("user_id = ? AND is_free_model = ? AND billed_nanousd > balance_charged_nanousd", account.UserID, false)
 		if w.Mode == "rolling" {
 			query = query.Where("billing_at > ? AND billing_at <= ?", w.StartAt, w.EndAt)
 		} else {
 			query = query.Where("billing_at >= ? AND billing_at < ?", w.StartAt, w.EndAt)
 		}
-		if err := query.Session(&gorm.Session{}).Select("COALESCE(SUM(billed_nanousd), 0)").Scan(&w.UsedNanousd).Error; err != nil {
+		if err := query.Session(&gorm.Session{}).Select("COALESCE(SUM(billed_nanousd - balance_charged_nanousd), 0)").Scan(&w.UsedNanousd).Error; err != nil {
 			return nil, dberror.Translate(err)
 		}
 		if w.Mode == "rolling" && w.UsedNanousd > 0 {
@@ -120,8 +120,8 @@ func budgetAtBillingTime(tx *gorm.DB, account *models.BillingAccount, policy dom
 			BillingAt     time.Time
 			BilledNanousd int64
 		}
-		err = tx.Model(&models.UsageLedger{}).Select("billing_at, billed_nanousd").
-			Where("user_id = ? AND is_free_model = ? AND billed_nanousd > 0", account.UserID, false).
+		err = tx.Model(&models.UsageLedger{}).Select("billing_at, billed_nanousd - balance_charged_nanousd AS billed_nanousd").
+			Where("user_id = ? AND is_free_model = ? AND billed_nanousd > balance_charged_nanousd", account.UserID, false).
 			Where("billing_at > ? AND billing_at <= ?", w.StartAt, end).
 			Order("billing_at ASC").Find(&rows).Error
 		if err != nil {

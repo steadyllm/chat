@@ -360,6 +360,9 @@ func (s *Service) sendMessageInternal(
 	}
 	userMessage = pair.user
 	assistantMessage = pair.assistant
+	if input.OnMessagesCreated != nil {
+		input.OnMessagesCreated(userMessage.PublicID, assistantMessage.PublicID)
+	}
 	s.persistInitialConversationFallbackTitle(ctx, *conversation, *userMessage)
 	traceRecorder = newMessageTraceRecorder(s, ctx, assistantMessage, input.OnEvent)
 	runner.traceRecorder = traceRecorder
@@ -388,9 +391,11 @@ func (s *Service) sendMessageInternal(
 	if modelChanged || strings.TrimSpace(conversation.Model) != strings.TrimSpace(route.PlatformModelName) {
 		conversation.Model = strings.TrimSpace(route.PlatformModelName)
 		conversation.Provider = inferProvider(conversation.Model)
-		if err = s.repo.UpdateConversationModel(ctx, input.ConversationID, conversation.Model, conversation.Provider); err != nil {
-			retErr = err
-			return nil, err
+		if !input.KeepConversationModel {
+			if err = s.repo.UpdateConversationModel(ctx, input.ConversationID, conversation.Model, conversation.Provider); err != nil {
+				retErr = err
+				return nil, err
+			}
 		}
 	}
 	runState.applyRoute(route)
@@ -582,7 +587,7 @@ func (s *Service) sendMessageInternal(
 	}
 
 	contextAssembler := NewContextAssembler(0)
-	userCtx := userContextInput{ImageAnalyses: imageProcessing.Analyses}
+	userCtx := userContextInput{ImageAnalyses: imageProcessing.Analyses, CompareAnswers: branchPreparation.compareAnswers}
 	// 组件状态只认本轮实际发送的历史：被压缩快照覆盖的消息已不在提示词里，其上的组件状态不再注入。
 	userCtx.UIStates = resolveBranchUIStates(cfg, promptMessages, input.UIStates)
 	var prefixMemories []domainmemory.UserMemory

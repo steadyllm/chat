@@ -1498,7 +1498,7 @@ func (s *Service) EnsurePeriodCompletionBudget(ctx context.Context, authorizatio
 	if !authorization.HasPeriodReservation() || cost < 0 || tokenCost <= 0 || cost > math.MaxInt64-tokenCost {
 		return ErrPeriodCreditExceeded
 	}
-	share := authorization.Reservation.PeriodCreditNanousd
+	share := authorization.Reservation.HeldNanousd()
 	if cost+tokenCost <= share {
 		return nil
 	}
@@ -1511,19 +1511,13 @@ func (s *Service) reserveUsageBudget(ctx context.Context, authorization *domainb
 		return nil
 	}
 	reservation := authorization.Reservation
-	held := reservation.PeriodCreditNanousd
-	if !authorization.HasPeriodReservation() {
-		held += reservation.BalanceNanousd
-	}
-	if preferredNanousd <= held {
+	if preferredNanousd <= reservation.HeldNanousd() {
 		return nil
 	}
-	reserved, err := s.repo.RaiseUsageBalanceReservation(ctx, reservation.UserID, reservation.RefNo, requiredNanousd, preferredNanousd)
+	credit, balance, err := s.repo.RaiseUsageBalanceReservation(ctx, reservation.UserID, reservation.RefNo, requiredNanousd, preferredNanousd)
 	switch {
 	case err == nil:
-		if authorization.HasPeriodReservation() {
-			reservation.PeriodCreditNanousd = reserved
-		}
+		reservation.PeriodCreditNanousd, reservation.BalanceNanousd = credit, balance
 		return nil
 	case errors.Is(err, repository.ErrQuotaExceeded):
 		return ErrPeriodCreditExceeded

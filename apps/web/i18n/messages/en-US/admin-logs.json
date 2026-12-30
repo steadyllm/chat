@@ -59,6 +59,7 @@
     "searchPlaceholder": "Search user ID, platform model, upstream model, upstream name, binding code, protocol, run ID or error ID",
     "empty": "No usage logs",
     "filters": {
+      "overage": "With overage",
       "billingMode": "Billing mode",
       "all": "All",
       "allModels": "All",
@@ -90,6 +91,9 @@
       "secondCount": "{count, plural, one {# second} other {# seconds}}"
     },
     "billing": {
+      "overdraft": "Added to negative balance",
+      "uncollected": "Not collected",
+      "overageBadge": "Overage {amount}",
       "cacheWrite": "Cache write",
       "cacheWrite5m": "Cache write 5m",
       "cacheWrite1h": "Cache write 1h",

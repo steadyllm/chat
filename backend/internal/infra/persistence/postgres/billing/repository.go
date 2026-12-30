@@ -574,6 +574,7 @@ func (r *Repo) AddUsageAndSettleBalance(ctx context.Context, usage *domainbillin
 
 		nextBalance := account.BalanceNanousd - chargeNanousd
 		record.BalanceAfterNanousd = &nextBalance
+		record.OverdraftNanousd = overdraftPart(account.BalanceNanousd, chargeNanousd)
 		if err := tx.Create(&record).Error; err != nil {
 			return dberror.Translate(err)
 		}
@@ -604,7 +605,9 @@ func (r *Repo) AddUsageAndSettleBalance(ctx context.Context, usage *domainbillin
 	})
 }
 
-// SettlePeriodUsage 在账户行锁内按各窗口剩余额度结算订阅用量，不扣钱包。
+// SettlePeriodUsage 在账户行锁内按各窗口剩余额度结算订阅用量。
+// 额度不足的部分由充值余额支付。实际用量超过预留时余额可以扣成小额负数，
+// 但不低于后台设置的下限；再超出的部分不收取，记入账本供后台统计。
 func (r *Repo) SettlePeriodUsage(
 	ctx context.Context,
 	usage *domainbilling.UsageLedger,
@@ -695,27 +698,79 @@ func (r *Repo) SettlePeriodUsage(
 				}
 			}
 		}
-		charge := min(original, ceiling)
+		creditCharge := min(original, ceiling)
+		// The provider may report more than was reserved. The wallet may then go
+		// slightly below 0, but only down to the site-wide limit. Balance held by
+		// other requests stays theirs, so concurrent calls share that one limit.
+		walletReserved, err := sumActiveBalanceReservations(tx, usage.UserID, excludeID, now)
+		if err != nil {
+			return err
+		}
+		overage := original - creditCharge
+		balanceCharge := min(overage, remainingNonNegativeBudget(account.BalanceNanousd, walletReserved, 0))
+		if balanceCharge < overage {
+			limit, limitErr := overdraftLimitNanousd(tx)
+			if limitErr != nil {
+				return limitErr
+			}
+			balanceCharge = min(overage, max(account.BalanceNanousd-walletReserved+limit, 0))
+		}
+		overdraft := overdraftPart(account.BalanceNanousd, balanceCharge)
+		charge := creditCharge + balanceCharge
+		nextBalance := account.BalanceNanousd - balanceCharge
 		ledger := *usage
 		ledger.BilledNanousd = charge
-		ledger.BalanceAfterNanousd = &account.BalanceNanousd
+		ledger.BalanceChargedNanousd = balanceCharge
+		ledger.OverdraftNanousd = overdraft
+		ledger.UncollectedNanousd = original - charge
+		ledger.BalanceAfterNanousd = &nextBalance
 		ledger.PricingSnapshotJSON = withPeriodSettlementSnapshot(ledger.PricingSnapshotJSON, map[string]any{
 			"period_credit_nanousd":                   periodCreditNanousd,
 			"period_used_before_nanousd":              usedBefore,
-			"period_used_after_nanousd":               addNonNegativeInt64(usedBefore, charge),
-			"period_credit_covered_nanousd":           charge,
+			"period_used_after_nanousd":               addNonNegativeInt64(usedBefore, creditCharge),
+			"period_credit_covered_nanousd":           creditCharge,
 			"period_credit_reserved_nanousd":          reservedCredit,
 			"period_original_charge_nanousd":          original,
 			"period_capped_nanousd":                   original - charge,
-			"period_overage_billed_nanousd":           0,
-			"period_balance_charged_nanousd":          0,
-			"period_uncovered_nanousd":                original - charge,
+			"period_overage_billed_nanousd":           overage,
+			"period_balance_charged_nanousd":          balanceCharge,
+			"period_overdraft_nanousd":                overdraft,
 			"period_balance_reserved_nanousd":         reservedBalance,
-			"period_balance_settlement_delta_nanousd": -reservedBalance,
+			"period_balance_settlement_delta_nanousd": balanceCharge - reservedBalance,
 		})
 		record := toModelUsageLedger(&ledger)
 		if err := tx.Create(&record).Error; err != nil {
 			return dberror.Translate(err)
+		}
+		if balanceCharge > 0 {
+			// Guard the write itself too, in case a writer ever skips the row lock.
+			result := tx.Model(&models.BillingAccount{}).
+				Where("id = ? AND balance_nanousd >= ?", account.ID, account.BalanceNanousd).
+				Updates(map[string]any{
+					"balance_nanousd": gorm.Expr("balance_nanousd - ?", balanceCharge),
+					"currency":        "USD",
+					"status":          "active",
+				})
+			if result.Error != nil {
+				return dberror.Translate(result.Error)
+			}
+			if result.RowsAffected != 1 {
+				return repository.ErrInsufficientBalance
+			}
+			transaction := models.BalanceTransaction{
+				AccountID:           account.ID,
+				UserID:              usage.UserID,
+				Type:                domainbilling.BalanceTransactionTypeUsage,
+				AmountNanousd:       -balanceCharge,
+				BalanceAfterNanousd: nextBalance,
+				RefType:             "usage_ledger",
+				RefID:               record.ID,
+				RefNo:               reservationRefNo(reservation),
+				Description:         "套餐额度用尽后扣充值余额",
+			}
+			if err := tx.Create(&transaction).Error; err != nil {
+				return dberror.Translate(err)
+			}
 		}
 		if err := settleUsageReservation(tx, reservationRow, record.ID); err != nil {
 			return err
@@ -730,6 +785,26 @@ func (r *Repo) SettlePeriodUsage(
 	// The assistant message and API must see the exact persisted amount.
 	*usage = settled
 	return nil
+}
+
+// overdraftPart returns how much of a charge the balance could not cover.
+func overdraftPart(balance int64, charge int64) int64 {
+	return charge - min(charge, max(balance, 0))
+}
+
+// overdraftLimitNanousd reads how far below 0 a wallet may go. A missing or
+// broken setting falls back to the default, so a finished call is still billed.
+func overdraftLimitNanousd(tx *gorm.DB) (int64, error) {
+	var item models.SystemSetting
+	err := tx.Where("namespace = ? AND key = ?", "billing", "overdraft_limit_usd").Limit(1).Find(&item).Error
+	if err != nil {
+		return 0, dberror.Translate(err)
+	}
+	amount, err := strconv.ParseFloat(strings.TrimSpace(item.Value), 64)
+	if err != nil || !(amount >= 0 && amount <= domainbilling.MaxOverdraftLimitUSD) {
+		amount = domainbilling.DefaultOverdraftLimitUSD
+	}
+	return int64(math.Round(amount * 1_000_000_000)), nil
 }
 
 func reservationRefNo(reservation *domainbilling.UsageBalanceReservation) string {
@@ -1554,6 +1629,8 @@ func (r *Repo) ListUsageLogs(ctx context.Context, filter repository.UsageLogList
 	case "token", "call", "duration", "tiered":
 		query = query.Where("is_free_model = ?", false)
 		query = query.Where(r.pricingModeExpression()+" = ?", strings.TrimSpace(filter.BillingMode))
+	case "overage":
+		query = query.Where(overageCondition)
 	}
 	if filter.CreatedFrom != nil {
 		query = query.Where("created_at >= ?", *filter.CreatedFrom)
@@ -1803,6 +1880,13 @@ func (r *Repo) GetUsageStatistics(ctx context.Context, filter repository.UsageSt
 	if rankLimit <= 0 || rankLimit > 50 {
 		rankLimit = 10
 	}
+	if includeOverview {
+		overage, err := r.usageOverageStatistics(ctx, filter, rankLimit)
+		if err != nil {
+			return result, err
+		}
+		result.Overage = overage
+	}
 	if includeModels {
 		modelRows := make([]usageStatisticsModelRow, 0, rankLimit)
 		if err := r.usageStatisticsQuery(ctx, filter).
@@ -1903,6 +1987,65 @@ func (r *Repo) GetUsageStatistics(ctx context.Context, filter repository.UsageSt
 		}
 	}
 
+	return result, nil
+}
+
+// overageCondition matches the partial index on the ledger table.
+const overageCondition = "(overdraft_nanousd > 0 OR uncollected_nanousd > 0)"
+
+const usageOverageMetricsSelect = `
+	COUNT(*) AS call_count,
+	COALESCE(SUM(overdraft_nanousd), 0) AS overdraft_nanousd,
+	COALESCE(SUM(uncollected_nanousd), 0) AS uncollected_nanousd,
+	COALESCE(MAX(overdraft_nanousd + uncollected_nanousd), 0) AS max_nanousd`
+
+// usageOverageStatistics 汇总超出额度和余额的用量，以及全站当前的负余额。
+func (r *Repo) usageOverageStatistics(ctx context.Context, filter repository.UsageStatisticsFilter, limit int) (domainbilling.UsageOverageStatistics, error) {
+	result := domainbilling.UsageOverageStatistics{Users: []domainbilling.UsageOverageUser{}}
+	if err := r.usageStatisticsQuery(ctx, filter).
+		Where(overageCondition).
+		Select(usageOverageMetricsSelect).
+		Scan(&result.UsageOverageMetrics).Error; err != nil {
+		return result, dberror.Translate(err)
+	}
+	var debt struct {
+		Users   int64
+		Nanousd int64
+	}
+	if err := r.db.WithContext(ctx).Model(&models.BillingAccount{}).
+		Where("balance_nanousd < 0").
+		Select("COUNT(*) AS users, COALESCE(SUM(-balance_nanousd), 0) AS nanousd").
+		Scan(&debt).Error; err != nil {
+		return result, dberror.Translate(err)
+	}
+	result.NegativeBalanceUsers, result.NegativeBalanceNanousd = debt.Users, debt.Nanousd
+	if result.CallCount == 0 {
+		return result, nil
+	}
+	if err := r.usageStatisticsQuery(ctx, filter).
+		Where(overageCondition).
+		Select("user_id," + usageOverageMetricsSelect).
+		Group("user_id").
+		Order("SUM(overdraft_nanousd + uncollected_nanousd) DESC, user_id ASC").
+		Limit(limit).
+		Scan(&result.Users).Error; err != nil {
+		return result, dberror.Translate(err)
+	}
+	userIDs := make([]uint, 0, len(result.Users))
+	for _, user := range result.Users {
+		userIDs = append(userIDs, user.UserID)
+	}
+	var accounts []models.BillingAccount
+	if err := r.db.WithContext(ctx).Where("user_id IN ?", userIDs).Find(&accounts).Error; err != nil {
+		return result, dberror.Translate(err)
+	}
+	balances := make(map[uint]int64, len(accounts))
+	for _, account := range accounts {
+		balances[account.UserID] = account.BalanceNanousd
+	}
+	for index := range result.Users {
+		result.Users[index].BalanceNanousd = balances[result.Users[index].UserID]
+	}
 	return result, nil
 }
 
@@ -2194,12 +2337,12 @@ func weightedAverageLatency(currentAvg int64, currentCount int64, nextAvg int64,
 	return ((currentAvg * currentCount) + (nextAvg * nextCount)) / totalCount
 }
 
-// SumBillableNanousd 统计周期内付费模型的用量金额。
+// SumBillableNanousd 统计周期内由套餐额度承担的用量金额，不含充值余额支付的部分。
 func (r *Repo) SumBillableNanousd(ctx context.Context, userID uint, startAt time.Time, endAt time.Time) (int64, error) {
 	var total int64
 	err := r.db.WithContext(ctx).
 		Model(&models.UsageLedger{}).
-		Select("COALESCE(SUM(billed_nanousd), 0)").
+		Select("COALESCE(SUM(billed_nanousd - balance_charged_nanousd), 0)").
 		Where("user_id = ? AND is_free_model = ? AND billing_at >= ? AND billing_at < ?", userID, false, startAt, endAt).
 		Scan(&total).Error
 	if err != nil {
@@ -2283,68 +2426,74 @@ func toDomainPaymentOrder(item models.PaymentOrder) domainbilling.PaymentOrder {
 
 func toModelUsageLedger(usage *domainbilling.UsageLedger) models.UsageLedger {
 	return models.UsageLedger{
-		UserID:              usage.UserID,
-		RefNo:               strings.TrimSpace(usage.RefNo),
-		ConversationID:      usage.ConversationID,
-		ProviderProtocol:    usage.ProviderProtocol,
-		UpstreamName:        usage.UpstreamName,
-		PlatformModelName:   usage.PlatformModelName,
-		RoutedBindingCode:   usage.RoutedBindingCode,
-		UpstreamModelName:   usage.UpstreamModelName,
-		IsFreeModel:         usage.IsFreeModel,
-		BillingAt:           usage.BillingAt,
-		UsageDate:           usage.UsageDate,
-		InputTokens:         usage.InputTokens,
-		CacheReadTokens:     usage.CacheReadTokens,
-		CacheWriteTokens:    usage.CacheWriteTokens,
-		CacheWrite5mTokens:  usage.CacheWrite5mTokens,
-		CacheWrite1hTokens:  usage.CacheWrite1hTokens,
-		OutputTokens:        usage.OutputTokens,
-		ReasoningTokens:     usage.ReasoningTokens,
-		CallCount:           usage.CallCount,
-		DurationSeconds:     usage.DurationSeconds,
-		LatencyMS:           usage.LatencyMS,
-		UsageSpeed:          usage.UsageSpeed,
-		ServiceTier:         usage.ServiceTier,
-		BilledCurrency:      usage.BilledCurrency,
-		BilledNanousd:       usage.BilledNanousd,
-		BalanceAfterNanousd: usage.BalanceAfterNanousd,
-		PricingSnapshotJSON: usage.PricingSnapshotJSON,
+		UserID:                usage.UserID,
+		RefNo:                 strings.TrimSpace(usage.RefNo),
+		ConversationID:        usage.ConversationID,
+		ProviderProtocol:      usage.ProviderProtocol,
+		UpstreamName:          usage.UpstreamName,
+		PlatformModelName:     usage.PlatformModelName,
+		RoutedBindingCode:     usage.RoutedBindingCode,
+		UpstreamModelName:     usage.UpstreamModelName,
+		IsFreeModel:           usage.IsFreeModel,
+		BillingAt:             usage.BillingAt,
+		UsageDate:             usage.UsageDate,
+		InputTokens:           usage.InputTokens,
+		CacheReadTokens:       usage.CacheReadTokens,
+		CacheWriteTokens:      usage.CacheWriteTokens,
+		CacheWrite5mTokens:    usage.CacheWrite5mTokens,
+		CacheWrite1hTokens:    usage.CacheWrite1hTokens,
+		OutputTokens:          usage.OutputTokens,
+		ReasoningTokens:       usage.ReasoningTokens,
+		CallCount:             usage.CallCount,
+		DurationSeconds:       usage.DurationSeconds,
+		LatencyMS:             usage.LatencyMS,
+		UsageSpeed:            usage.UsageSpeed,
+		ServiceTier:           usage.ServiceTier,
+		BilledCurrency:        usage.BilledCurrency,
+		BilledNanousd:         usage.BilledNanousd,
+		BalanceChargedNanousd: usage.BalanceChargedNanousd,
+		OverdraftNanousd:      usage.OverdraftNanousd,
+		UncollectedNanousd:    usage.UncollectedNanousd,
+		BalanceAfterNanousd:   usage.BalanceAfterNanousd,
+		PricingSnapshotJSON:   usage.PricingSnapshotJSON,
 	}
 }
 
 func toDomainUsageLedger(item models.UsageLedger) domainbilling.UsageLedger {
 	return domainbilling.UsageLedger{
-		ID:                  item.ID,
-		UserID:              item.UserID,
-		RefNo:               item.RefNo,
-		ConversationID:      item.ConversationID,
-		ProviderProtocol:    item.ProviderProtocol,
-		UpstreamName:        item.UpstreamName,
-		PlatformModelName:   item.PlatformModelName,
-		RoutedBindingCode:   item.RoutedBindingCode,
-		UpstreamModelName:   item.UpstreamModelName,
-		IsFreeModel:         item.IsFreeModel,
-		BillingAt:           item.BillingAt,
-		UsageDate:           item.UsageDate,
-		InputTokens:         item.InputTokens,
-		CacheReadTokens:     item.CacheReadTokens,
-		CacheWriteTokens:    item.CacheWriteTokens,
-		CacheWrite5mTokens:  item.CacheWrite5mTokens,
-		CacheWrite1hTokens:  item.CacheWrite1hTokens,
-		OutputTokens:        item.OutputTokens,
-		ReasoningTokens:     item.ReasoningTokens,
-		CallCount:           item.CallCount,
-		DurationSeconds:     item.DurationSeconds,
-		LatencyMS:           item.LatencyMS,
-		UsageSpeed:          item.UsageSpeed,
-		ServiceTier:         item.ServiceTier,
-		BilledCurrency:      item.BilledCurrency,
-		BilledNanousd:       item.BilledNanousd,
-		BalanceAfterNanousd: item.BalanceAfterNanousd,
-		PricingSnapshotJSON: item.PricingSnapshotJSON,
-		CreatedAt:           item.CreatedAt,
-		UpdatedAt:           item.UpdatedAt,
+		ID:                    item.ID,
+		UserID:                item.UserID,
+		RefNo:                 item.RefNo,
+		ConversationID:        item.ConversationID,
+		ProviderProtocol:      item.ProviderProtocol,
+		UpstreamName:          item.UpstreamName,
+		PlatformModelName:     item.PlatformModelName,
+		RoutedBindingCode:     item.RoutedBindingCode,
+		UpstreamModelName:     item.UpstreamModelName,
+		IsFreeModel:           item.IsFreeModel,
+		BillingAt:             item.BillingAt,
+		UsageDate:             item.UsageDate,
+		InputTokens:           item.InputTokens,
+		CacheReadTokens:       item.CacheReadTokens,
+		CacheWriteTokens:      item.CacheWriteTokens,
+		CacheWrite5mTokens:    item.CacheWrite5mTokens,
+		CacheWrite1hTokens:    item.CacheWrite1hTokens,
+		OutputTokens:          item.OutputTokens,
+		ReasoningTokens:       item.ReasoningTokens,
+		CallCount:             item.CallCount,
+		DurationSeconds:       item.DurationSeconds,
+		LatencyMS:             item.LatencyMS,
+		UsageSpeed:            item.UsageSpeed,
+		ServiceTier:           item.ServiceTier,
+		BilledCurrency:        item.BilledCurrency,
+		BilledNanousd:         item.BilledNanousd,
+		BalanceChargedNanousd: item.BalanceChargedNanousd,
+		OverdraftNanousd:      item.OverdraftNanousd,
+		UncollectedNanousd:    item.UncollectedNanousd,
+		BalanceAfterNanousd:   item.BalanceAfterNanousd,
+		PricingSnapshotJSON:   item.PricingSnapshotJSON,
+		CreatedAt:             item.CreatedAt,
+		UpdatedAt:             item.UpdatedAt,
 	}
 }
 

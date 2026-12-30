@@ -82,8 +82,14 @@ func (r *Repo) ReserveUsageBalance(ctx context.Context, input domainbilling.Usag
 		if err != nil {
 			return err
 		}
+		walletReserved, err := sumActiveBalanceReservations(tx, input.UserID, 0, now)
+		if err != nil {
+			return err
+		}
+		walletAvailable := remainingNonNegativeBudget(account.BalanceNanousd, walletReserved, 0)
 		slots := int64(domainbilling.UsageReservationMaxActivePerUser)
-		if input.FreePlan {
+		// A Free account that has topped up gets the paid concurrency.
+		if input.FreePlan && account.BalanceNanousd <= 0 {
 			slots = 1
 		}
 		if activeReservationCount >= slots {
@@ -91,7 +97,7 @@ func (r *Repo) ReserveUsageBalance(ctx context.Context, input domainbilling.Usag
 		}
 		remainingSlots := slots - activeReservationCount
 		requestedNanousd := input.RequestedNanousd
-		var periodCreditNanousd int64
+		var periodCreditNanousd, balanceNanousd int64
 		if input.Mode == "period" {
 			if now.Before(*input.PeriodStartAt) || !now.Before(*input.PeriodEndAt) {
 				return repository.ErrQuotaExceeded
@@ -100,28 +106,29 @@ func (r *Repo) ReserveUsageBalance(ctx context.Context, input domainbilling.Usag
 			if err != nil {
 				return err
 			}
-			if available <= 0 || requestedNanousd > available {
+			total := addNonNegativeInt64(available, walletAvailable)
+			if total <= 0 || requestedNanousd > total {
 				return repository.ErrQuotaExceeded
 			}
-			// Keep the configured minimum while sharing the tightest window
-			// across the remaining slots. A Free request has just one slot.
-			requestedNanousd = max(requestedNanousd, divideBudgetAcrossSlots(available, remainingSlots))
-			periodCreditNanousd = requestedNanousd
-			if err := persistQuotaAnchor(tx, account, windows); err != nil {
-				return err
+			// Subscription credit always goes first. The wallet covers what it
+			// cannot, and both are shared across the remaining slots, so
+			// concurrent requests can never promise the same money twice.
+			periodCreditNanousd = min(available, max(requestedNanousd, divideBudgetAcrossSlots(available, remainingSlots)))
+			balanceNanousd = min(walletAvailable, max(requestedNanousd-periodCreditNanousd, divideBudgetAcrossSlots(walletAvailable, remainingSlots)))
+			// A wallet-only request must not open a first-use quota window.
+			if periodCreditNanousd > 0 {
+				if err := persistQuotaAnchor(tx, account, windows); err != nil {
+					return err
+				}
 			}
 		} else {
-			reserved, err := sumActiveBalanceReservations(tx, input.UserID, 0, now)
-			if err != nil {
-				return err
-			}
-			available := remainingNonNegativeBudget(account.BalanceNanousd, reserved, 0)
 			if requestedNanousd == 0 {
-				requestedNanousd = divideBudgetAcrossSlots(available, remainingSlots)
+				requestedNanousd = divideBudgetAcrossSlots(walletAvailable, remainingSlots)
 			}
-			if requestedNanousd <= 0 || requestedNanousd > available {
+			if requestedNanousd <= 0 || requestedNanousd > walletAvailable {
 				return repository.ErrInsufficientBalance
 			}
+			balanceNanousd = requestedNanousd
 		}
 		reservationRow := models.UsageReservation{
 			BaseModel:           models.BaseModel{CreatedAt: now},
@@ -129,7 +136,7 @@ func (r *Repo) ReserveUsageBalance(ctx context.Context, input domainbilling.Usag
 			UserID:              input.UserID,
 			RefNo:               input.RefNo,
 			Mode:                input.Mode,
-			BalanceNanousd:      requestedNanousd - periodCreditNanousd,
+			BalanceNanousd:      balanceNanousd,
 			PeriodCreditNanousd: periodCreditNanousd,
 			PeriodLimitNanousd:  input.PeriodCreditNanousd,
 			PeriodStartAt:       input.PeriodStartAt,
@@ -156,12 +163,13 @@ func (r *Repo) ReserveUsageBalance(ctx context.Context, input domainbilling.Usag
 // RaiseUsageBalanceReservation reserves at least requiredNanousd and, if
 // possible, up to preferredNanousd for the next completion. The account lock
 // protects other requests' holds while the model prompt is being priced.
-func (r *Repo) RaiseUsageBalanceReservation(ctx context.Context, userID uint, refNo string, requiredNanousd, preferredNanousd int64) (int64, error) {
+// It returns the subscription credit and wallet amounts now held.
+func (r *Repo) RaiseUsageBalanceReservation(ctx context.Context, userID uint, refNo string, requiredNanousd, preferredNanousd int64) (int64, int64, error) {
 	refNo = strings.TrimSpace(refNo)
 	if userID == 0 || refNo == "" || requiredNanousd < 0 || preferredNanousd < requiredNanousd {
-		return 0, repository.ErrInvalidInput
+		return 0, 0, repository.ErrInvalidInput
 	}
-	var held int64
+	var credit, balance int64
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		account, err := getOrCreateBillingAccountForUpdate(tx, userID)
 		if err != nil {
@@ -180,14 +188,16 @@ func (r *Repo) RaiseUsageBalanceReservation(ctx context.Context, userID uint, re
 		if reservation.Status != domainbilling.UsageReservationStatusActive || !reservation.ExpiresAt.After(now) {
 			return repository.ErrConflict
 		}
-		held = reservation.BalanceNanousd
-		if reservation.Mode == "period" {
-			held = reservation.PeriodCreditNanousd
-		}
+		credit, balance = reservation.PeriodCreditNanousd, reservation.BalanceNanousd
+		held := addNonNegativeInt64(credit, balance)
 		if preferredNanousd <= held {
 			return nil
 		}
-		var credit int64
+		reserved, err := sumActiveBalanceReservations(tx, userID, reservation.ID, now)
+		if err != nil {
+			return err
+		}
+		walletAvailable := remainingNonNegativeBudget(account.BalanceNanousd, reserved, 0)
 		switch reservation.Mode {
 		case "period":
 			if reservation.PeriodStartAt == nil || reservation.PeriodEndAt == nil {
@@ -202,35 +212,32 @@ func (r *Repo) RaiseUsageBalanceReservation(ctx context.Context, userID uint, re
 				return err
 			}
 			if policy.WeeklyLimitNanousd > 0 || policy.HourlyLimitNanousd > 0 {
-				available, _, err = budgetAtBillingTime(tx, account, policy, reservation.CreatedAt.Local(), now, reservation.ID, held, available)
+				available, _, err = budgetAtBillingTime(tx, account, policy, reservation.CreatedAt.Local(), now, reservation.ID, credit, available)
 				if err != nil {
 					return err
 				}
 			}
-			if requiredNanousd > available {
+			total := addNonNegativeInt64(available, walletAvailable)
+			if requiredNanousd > total {
 				return repository.ErrQuotaExceeded
 			}
-			credit = max(held, min(preferredNanousd, available))
-			held = credit
+			target := max(held, min(preferredNanousd, total))
+			credit = max(credit, min(target, available))
+			balance = target - credit
 		case "usage":
-			reserved, err := sumActiveBalanceReservations(tx, userID, reservation.ID, now)
-			if err != nil {
-				return err
-			}
-			available := remainingNonNegativeBudget(account.BalanceNanousd, reserved, 0)
-			if requiredNanousd > available {
+			if requiredNanousd > walletAvailable {
 				return repository.ErrInsufficientBalance
 			}
-			held = max(held, min(preferredNanousd, available))
+			balance = max(held, min(preferredNanousd, walletAvailable))
 		default:
 			return repository.ErrConflict
 		}
 		return dberror.Translate(tx.Model(&reservation).Updates(map[string]any{
-			"balance_nanousd":       held - credit,
+			"balance_nanousd":       balance,
 			"period_credit_nanousd": credit,
 		}).Error)
 	})
-	return held, err
+	return credit, balance, err
 }
 
 // availablePeriodBudget must run with the billing account locked.
@@ -431,7 +438,7 @@ func countActiveUsageReservations(tx *gorm.DB, userID uint, now time.Time) (int6
 func sumPeriodBilledNanousd(tx *gorm.DB, userID uint, periodStart time.Time, periodEnd time.Time) (int64, error) {
 	var result int64
 	err := tx.Model(&models.UsageLedger{}).
-		Select("COALESCE(SUM(billed_nanousd), 0)").
+		Select("COALESCE(SUM(billed_nanousd - balance_charged_nanousd), 0)").
 		Where("user_id = ? AND is_free_model = ? AND billing_at >= ? AND billing_at < ?", userID, false, periodStart, periodEnd).
 		Scan(&result).Error
 	return result, dberror.Translate(err)

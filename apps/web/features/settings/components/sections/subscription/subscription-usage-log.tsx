@@ -43,6 +43,7 @@ type BillingTooltipLabels = {
   subtotal: string;
   beforeCap: string;
   quotaReduction: string;
+  paidFromBalance: string;
   freeModelNoBilling: string;
   perCall: string;
   perSecond: string;
@@ -82,6 +83,7 @@ function useBillingTooltipLabels(): BillingTooltipLabels {
       subtotal: t("subtotal"),
       beforeCap: t("beforeCap"),
       quotaReduction: t("quotaReduction"),
+      paidFromBalance: t("paidFromBalance"),
       freeModelNoBilling: t("freeModelNoBilling"),
       perCall: t("perCall"),
       perSecond: t("perSecond"),
@@ -98,6 +100,7 @@ function useBillingTooltipLabels(): BillingTooltipLabels {
 // re-validates its value, so malformed or legacy snapshots degrade to 0/fallbacks.
 type BillingPricingSnapshotFields = {
   period_capped_nanousd?: number;
+  period_balance_charged_nanousd?: number;
   platform_model_name?: string;
   pricing_mode?: "token" | "call" | "duration" | "tiered" | string;
   provider_protocol?: string;
@@ -372,6 +375,14 @@ function buildBaseBillingTooltipLines(serviceItems: BillingServiceItemSnapshot[]
 }
 
 function buildServiceBillingTooltipLines(item: BillingUsageLedgerDTO, labels: BillingTooltipLabels, billingDisplay: BillingDisplayOptions): BillingTooltipLine[] {
+  const lines = buildServiceChargeLines(item, labels, billingDisplay);
+  const paidFromBalance = readSnapshotNumber(parsePricingSnapshot(item.pricingSnapshotJSON), "period_balance_charged_nanousd");
+  return paidFromBalance > 0
+    ? [...lines, formatBillingTotalLine(labels.paidFromBalance, formatTooltipUsageCost(nanousdToUSD(paidFromBalance), billingDisplay))]
+    : lines;
+}
+
+function buildServiceChargeLines(item: BillingUsageLedgerDTO, labels: BillingTooltipLabels, billingDisplay: BillingDisplayOptions): BillingTooltipLine[] {
   const snapshot = parsePricingSnapshot(item.pricingSnapshotJSON);
   const currentServiceItems = readServiceItems(snapshot);
   const pricingMode = normalizePricingMode(readString(snapshot, "pricing_mode"));

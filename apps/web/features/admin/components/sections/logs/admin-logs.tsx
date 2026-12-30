@@ -354,6 +354,7 @@ function UsageLogTable({
               { label: t("usage.billingModes.call"), value: "call" },
               { label: t("usage.billingModes.duration"), value: "duration" },
               { label: t("usage.billingModes.tiered"), value: "tiered" },
+              { label: t("usage.filters.overage"), value: "overage" },
             ],
           },
           {

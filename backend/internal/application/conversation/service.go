@@ -224,11 +224,17 @@ type SendMessageInput struct {
 	ParentMessagePublicID string
 	SourceMessagePublicID string
 	BranchReason          string
+	// CompareAnswerPublicIDs 是 BranchReason=summary 时要总结的回答，必须同属 ParentMessagePublicID 指向的用户消息。
+	CompareAnswerPublicIDs []string
+	// KeepConversationModel 为 true 时本轮模型不写回会话，避免同屏对比的副模型改掉用户当前选择。
+	KeepConversationModel bool
 	Cancelable            bool
 	// UsageAuthorization 是请求级计费授权；提示词形状确定后据此把预算预留抬高到预估成本。
 	UsageAuthorization *domainbilling.UsageAuthorization
 	// OnEvent 用于向调用方推送中间事件（如 rag_search），流式场景使用。
 	OnEvent func(eventType string, payload map[string]any) error
+	// OnMessagesCreated 在用户消息与助手占位消息落库后同步调用一次；同屏对比据此立即启动其余模型。
+	OnMessagesCreated func(userMessagePublicID string, assistantMessagePublicID string)
 }
 
 // SetSkillResolver 注入会话技能解析器。

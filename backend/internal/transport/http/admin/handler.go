@@ -503,7 +503,7 @@ func (h *Handler) CleanupLogs(c *gin.Context) {
 // @Param page_size query int false "每页数量（1-1000，默认 20）"
 // @Param query query string false "搜索模型、上游、绑定编码、协议"
 // @Param platform_model_name query string false "平台模型名筛选"
-// @Param billing_mode query string false "计费模式筛选：free/token/call/duration/tiered"
+// @Param billing_mode query string false "计费模式筛选：free/token/call/duration/tiered/overage（有超额）"
 // @Param user_id query int false "调用人用户ID"
 // @Param created_from query string false "创建时间起点(RFC3339)"
 // @Param created_to query string false "创建时间终点(RFC3339)"
@@ -663,7 +663,10 @@ func (h *Handler) GetUsageStatistics(c *gin.Context) {
 		}
 		return
 	}
-	userIDs := make([]uint, 0, len(statistics.TopUsers))
+	userIDs := make([]uint, 0, len(statistics.TopUsers)+len(statistics.Overage.Users))
+	for _, user := range statistics.Overage.Users {
+		userIDs = append(userIDs, user.UserID)
+	}
 	for _, rankedUser := range statistics.TopUsers {
 		userIDs = append(userIDs, rankedUser.UserID)
 	}

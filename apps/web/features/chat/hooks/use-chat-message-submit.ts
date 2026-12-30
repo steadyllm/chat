@@ -5,11 +5,13 @@ import * as React from "react";
 import { toast } from "sonner";
 import { useChatExchangeSync } from "@/features/chat/hooks/use-chat-exchange-sync";
 import { useChatHiddenRuns } from "@/features/chat/hooks/use-chat-hidden-runs";
-import { useChatMessageActions } from "@/features/chat/hooks/use-chat-message-actions";
+import { useChatCompareTurn } from "@/features/chat/hooks/use-chat-compare-turn";
+import { type SubmitChatMessageInput, useChatMessageActions } from "@/features/chat/hooks/use-chat-message-actions";
 import { useChatQueueDispatch } from "@/features/chat/hooks/use-chat-queue-dispatch";
 import { useChatRunStream } from "@/features/chat/hooks/use-chat-run-stream";
 import { useChatStopMessage } from "@/features/chat/hooks/use-chat-stop-message";
 import { useChatSubmissionQueue } from "@/features/chat/hooks/use-chat-submission-queue";
+import { resolveModelRequestOptions } from "@/features/chat/model/chat-compare";
 import { toBranchKey } from "@/features/chat/model/chat-thread";
 import {
   conversationTitleFromFirstUserMessage,
@@ -35,7 +37,7 @@ import {
   findLastVisibleActiveStream,
   findVisibleActiveStreamByRunID,
   MAX_CONCURRENT_RUNS,
-  type QueuedChatSubmission,
+  replaceAnnouncedBranchSelection,
   replaceCompletedBranchSelection,
 } from "@/features/chat/model/message-submit-branching";
 import {
@@ -125,6 +127,8 @@ export function useChatMessageSubmit({
   onConversationRunFinished,
   onConversationRunStarted,
   resumeGenerationActive = false,
+  compareModels,
+  autoCompareSummary,
   collectUIStates,
 }: {
   conversationID: string | null;
@@ -179,6 +183,9 @@ export function useChatMessageSubmit({
   onConversationRunFinished?: (runID: string) => void;
   onConversationRunStarted?: (runID: string, conversationPublicID: string) => void;
   resumeGenerationActive?: boolean;
+  // Other models that answer each new message next to the composer's own.
+  compareModels: string[];
+  autoCompareSummary: boolean;
   // Interactive component state on the branch being continued, attached to chat turns.
   collectUIStates?: (messages: readonly ChatAreaMessage[]) => MessageUIStateInput[];
 }) {
@@ -292,16 +299,22 @@ export function useChatMessageSubmit({
       branchReason,
       queuedSubmission,
       optionsOverride,
-    }: {
-      content: string;
-      currentAttachments: PendingAttachment[];
-      resetComposer: boolean;
-      parentMessagePublicID?: string | null;
-      sourceMessagePublicID?: string | null;
-      branchReason?: "default" | "retry" | "edit";
-      queuedSubmission?: QueuedChatSubmission;
-      optionsOverride?: ConversationOptions;
-    }) => {
+      platformModelName: requestedModelName,
+      keepConversationModel = false,
+      followBranch,
+      target,
+      compareAnswerPublicIDs,
+      uiStates,
+      quiet = false,
+      onRunStarted,
+      onMessagesCreated,
+      onCompleted,
+      onConcurrencyLimited,
+    }: SubmitChatMessageInput) => {
+      const requestedModel =
+        requestedModelName && requestedModelName !== selectedPlatformModelName
+          ? modelOptions.find((item) => item.platformModelName === requestedModelName)
+          : undefined;
       const planResult = planChatSubmission({
         content,
         currentAttachments,
@@ -310,12 +323,14 @@ export function useChatMessageSubmit({
         branchReason,
         queuedSubmission,
         optionsOverride,
+        target,
+        followBranch,
         attachmentFallbackContent: t("attachmentOnlyContent"),
         uploading,
         maxFilesPerMessage,
         modelOptions,
-        selectedPlatformModelName,
-        options,
+        selectedPlatformModelName: requestedModel?.platformModelName ?? selectedPlatformModelName,
+        options: requestedModel ? resolveModelRequestOptions(requestedModel) : options,
         selectedToolIDs,
         selectedSkills,
         selectedKnowledgeBaseIDs,
@@ -334,7 +349,9 @@ export function useChatMessageSubmit({
       }
       if (!planResult.ok) {
         const { block } = planResult;
-        if (block.kind === "concurrent_limit") {
+        if (block.kind === "concurrent_limit" && onConcurrencyLimited) {
+          onConcurrencyLimited();
+        } else if (block.kind === "concurrent_limit") {
           toast.error(t("concurrentGenerationLimit", { count: MAX_CONCURRENT_RUNS }));
         } else if (block.kind === "media_unsupported") {
           toast.error(t("mediaInputUnsupported"), {
@@ -349,7 +366,7 @@ export function useChatMessageSubmit({
       // Snapshot before the optimistic exchange joins the branch: the server keeps
       // only blocks on the new message's own ancestor chain, so retries and edits
       // can send the whole visible branch.
-      const turnUIStates = plan.submitTask === "chat" ? collectUIStates?.(visibleMessagesRef.current) : undefined;
+      const turnUIStates = plan.submitTask === "chat" ? (uiStates ?? collectUIStates?.(visibleMessagesRef.current)) : undefined;
       const {
         payloadContent,
         platformModelName,
@@ -370,8 +387,8 @@ export function useChatMessageSubmit({
       let terminalResultReceived = false;
       let shouldKeepConversationLayout = false;
       const streamAbortController = new AbortController();
-      let targetConversationID = queuedSubmission?.conversationPublicID ?? conversationIDRef.current;
-      let targetConversation = queuedSubmission?.conversation ?? activeConversationRef.current;
+      let targetConversationID = queuedSubmission?.conversationPublicID ?? target?.conversationPublicID ?? conversationIDRef.current;
+      let targetConversation = queuedSubmission?.conversation ?? (target ? target.conversation : activeConversationRef.current);
       let metadataRefreshInFlight = false;
       let modelRunSequence = 0;
 
@@ -390,6 +407,7 @@ export function useChatMessageSubmit({
       if (targetConversationID) {
         onConversationRunStarted?.(clientRunID, targetConversationID);
       }
+      onRunStarted?.(clientRunID);
       syncActiveRuns();
       if (resetComposer) {
         setDraft("");
@@ -545,9 +563,10 @@ export function useChatMessageSubmit({
         }
         modelRunSequence = (nextModelRunSequenceRef.current.get(targetConversationScopeKey) ?? 0) + 1;
         nextModelRunSequenceRef.current.set(targetConversationScopeKey, modelRunSequence);
+        const messageConversationID = targetConversationID;
         const completed = await runStream({
           token,
-          conversationID: targetConversationID,
+          conversationID: messageConversationID,
           submitTask: plan.submitTask,
           exchangeKey,
           clientRunID,
@@ -564,11 +583,42 @@ export function useChatMessageSubmit({
           parentMessagePublicID: resolvedParentPublicID,
           sourceMessagePublicID: plan.resolvedSourcePublicID,
           branchReason: plan.branchReason,
+          compareAnswerPublicIDs,
+          keepConversationModel,
+          onMessagesCreated: onMessagesCreated
+            ? (event) => {
+                updatePendingExchange(exchangeKey, (current) => ({
+                  ...current,
+                  userPublicID: event.userMessagePublicID,
+                  announcedAssistantPublicID: event.assistantMessagePublicID,
+                }));
+                if (conversationScopeKeyRef.current === targetConversationScopeKey) {
+                  setBranchSelections((current) =>
+                    replaceAnnouncedBranchSelection(
+                      current,
+                      { parentPublicID: resolvedParentPublicID, userKey: pendingUserPublicID, tempAssistantPublicID },
+                      event.userMessagePublicID,
+                      event.assistantMessagePublicID,
+                    ),
+                  );
+                }
+                onMessagesCreated({
+                  userPublicID: event.userMessagePublicID,
+                  assistantPublicID: event.assistantMessagePublicID,
+                  target: {
+                    conversationScopeKey: targetConversationScopeKey,
+                    conversationPublicID: messageConversationID,
+                    conversation: targetConversation,
+                  },
+                });
+              }
+            : undefined,
           assistantOnlyBranch,
           signal: streamAbortController.signal,
         });
 
         terminalResultReceived = true;
+        onCompleted?.(completed);
         const assistantMessageSucceeded = (completed.assistantMessage.status || "success") === "success";
         const completedBranchScope: BranchScope = {
           conversationScopeKey: targetConversationScopeKey,
@@ -601,6 +651,7 @@ export function useChatMessageSubmit({
             ? activeConversationRef.current
             : targetConversation;
         const shouldUpdateConversationModel =
+          !keepConversationModel &&
           modelRunSequence > (latestCompletedModelRunSequenceRef.current.get(targetConversationScopeKey) ?? 0);
         if (shouldUpdateConversationModel) {
           latestCompletedModelRunSequenceRef.current.set(targetConversationScopeKey, modelRunSequence);
@@ -668,7 +719,7 @@ export function useChatMessageSubmit({
           startMetadataRefresh(completed);
         }
         releaseAttachments(currentAttachments);
-        if (assistantMessageSucceeded) {
+        if (assistantMessageSucceeded && !quiet) {
           notifyResponseCompletion({
             content: completed.assistantMessage.content,
             conversationPublicID: targetConversationID,
@@ -695,6 +746,24 @@ export function useChatMessageSubmit({
           if (conversationScopeKeyRef.current === targetConversationScopeKey) {
             reload();
           }
+          return false;
+        }
+        if (error instanceof ApiError && error.status >= 400 && error.status < 500) {
+          // The server refused the request, so no run is left to wait for.
+          terminalResultReceived = true;
+        }
+        if (
+          onConcurrencyLimited &&
+          error instanceof ApiError &&
+          error.errorCode === "billing.concurrency_limit_exceeded"
+        ) {
+          shouldKeepConversationLayout = true;
+          setPendingExchanges((current) => {
+            const next = { ...current };
+            delete next[exchangeKey];
+            return next;
+          });
+          onConcurrencyLimited();
           return false;
         }
         const errorMessage = resolveErrorReason(error, t("retryLater"));
@@ -927,8 +996,19 @@ export function useChatMessageSubmit({
     setQueuedSubmissions,
   ]);
 
+  const collectVisibleUIStates = React.useCallback(
+    () => collectUIStates?.(visibleMessagesRef.current),
+    [collectUIStates, visibleMessagesRef],
+  );
+  const { compareRunning, startCompareTurn, stopCompareTurn } = useChatCompareTurn({
+    collectVisibleUIStates,
+    conversationScopeKey,
+    submitMessage,
+  });
+
   const onStopMessage = useChatStopMessage({
     activeStreamsRef,
+    stopCompareTurn,
     currentLeafMessage,
     conversationScopeKeyRef,
     visibleBranchScopePathRef,
@@ -937,6 +1017,11 @@ export function useChatMessageSubmit({
   });
 
   const onSendMessage = React.useCallback(async () => {
+    // A follow-up needs the turn's final answer as its parent, and that is not known yet.
+    if (compareRunning || (compareModels.length > 0 && (sending || resumeGenerationActive))) {
+      toast(t("compareWaitForAnswers"));
+      return;
+    }
     if (sending || resumeGenerationActive) {
       enqueueSubmission();
       return;
@@ -946,14 +1031,19 @@ export function useChatMessageSubmit({
       resolvePersistedPublicID(currentLeafMessage?.publicID) ??
       resolveDefaultSubmissionParentMessage(visibleMessages)?.publicID ??
       null;
-    await submitMessage({
+    const submission: SubmitChatMessageInput = {
       content,
       currentAttachments: attachments,
       resetComposer: true,
       parentMessagePublicID,
       branchReason: "default",
-    });
-  }, [attachments, currentLeafMessage?.publicID, draft, enqueueSubmission, resumeGenerationActive, sending, submitMessage, visibleMessages]);
+    };
+    if (compareModels.length > 0) {
+      await startCompareTurn({ submission, extraModels: compareModels, autoSummary: autoCompareSummary });
+      return;
+    }
+    await submitMessage(submission);
+  }, [attachments, autoCompareSummary, compareModels, compareRunning, startCompareTurn, t, currentLeafMessage?.publicID, draft, enqueueSubmission, resumeGenerationActive, sending, submitMessage, visibleMessages]);
 
   // Sends text that did not come from the composer (an interactive block's
   // `ask` button) as the next turn of the visible branch. The draft and its
@@ -962,7 +1052,7 @@ export function useChatMessageSubmit({
   const onSendText = React.useCallback(
     async (text: string) => {
       const content = text.trim();
-      if (!content || sending || resumeGenerationActive) {
+      if (!content || sending || compareRunning || resumeGenerationActive) {
         return false;
       }
       const parentMessagePublicID =
@@ -978,7 +1068,7 @@ export function useChatMessageSubmit({
       });
       return true;
     },
-    [currentLeafMessage?.publicID, resumeGenerationActive, sending, submitMessage, visibleMessages],
+    [compareRunning, currentLeafMessage?.publicID, resumeGenerationActive, sending, submitMessage, visibleMessages],
   );
 
   useChatQueueDispatch({
@@ -1012,8 +1102,11 @@ export function useChatMessageSubmit({
     onForkMessage,
     onDeleteMessage,
     onCycleMessageBranch,
+    onSelectMessageBranch,
+    onSummarizeCompareTurn,
   } = useChatMessageActions({
     submitMessage,
+    visibleMessages,
     combinedMessages,
     replaceMessage,
     onConversationForked,
@@ -1024,6 +1117,8 @@ export function useChatMessageSubmit({
 
   return {
     onCycleMessageBranch,
+    onSelectMessageBranch,
+    onSummarizeCompareTurn,
     onEditAssistantMessage,
     onEditUserMessage,
     onContinueAssistantMessage,
@@ -1047,6 +1142,6 @@ export function useChatMessageSubmit({
         content: item.content,
         attachmentCount: item.attachments.length,
       })),
-    sending,
+    sending: sending || compareRunning,
   };
 }
