@@ -304,6 +304,7 @@ export function useChatMessageSubmit({
       followBranch,
       target,
       compareAnswerPublicIDs,
+      uiStates,
       quiet = false,
       onRunStarted,
       onMessagesCreated,
@@ -348,7 +349,9 @@ export function useChatMessageSubmit({
       }
       if (!planResult.ok) {
         const { block } = planResult;
-        if (block.kind === "concurrent_limit") {
+        if (block.kind === "concurrent_limit" && onConcurrencyLimited) {
+          onConcurrencyLimited();
+        } else if (block.kind === "concurrent_limit") {
           toast.error(t("concurrentGenerationLimit", { count: MAX_CONCURRENT_RUNS }));
         } else if (block.kind === "media_unsupported") {
           toast.error(t("mediaInputUnsupported"), {
@@ -363,7 +366,7 @@ export function useChatMessageSubmit({
       // Snapshot before the optimistic exchange joins the branch: the server keeps
       // only blocks on the new message's own ancestor chain, so retries and edits
       // can send the whole visible branch.
-      const turnUIStates = plan.submitTask === "chat" ? collectUIStates?.(visibleMessagesRef.current) : undefined;
+      const turnUIStates = plan.submitTask === "chat" ? (uiStates ?? collectUIStates?.(visibleMessagesRef.current)) : undefined;
       const {
         payloadContent,
         platformModelName,
@@ -993,7 +996,12 @@ export function useChatMessageSubmit({
     setQueuedSubmissions,
   ]);
 
+  const collectVisibleUIStates = React.useCallback(
+    () => collectUIStates?.(visibleMessagesRef.current),
+    [collectUIStates, visibleMessagesRef],
+  );
   const { compareRunning, startCompareTurn, stopCompareTurn } = useChatCompareTurn({
+    collectVisibleUIStates,
     conversationScopeKey,
     submitMessage,
   });

@@ -6,12 +6,13 @@ import type {
   SubmitChatMessageInput,
 } from "@/features/chat/hooks/use-chat-message-actions";
 import { MIN_SUMMARY_ANSWERS } from "@/features/chat/model/chat-compare";
-import type { SendMessageResult } from "@/shared/api/conversation-types";
+import type { MessageUIStateInput, SendMessageResult } from "@/shared/api/conversation-types";
 
 // How long a run waits for one of the user's paid request slots. The slot can outlive the previous
-// answer, because the chat title and labels are generated right after it.
-const SLOT_RETRY_INTERVAL_MS = 1_500;
-const SLOT_RETRY_LIMIT = 20;
+// answer, because the chat title and labels are generated right after it, and other chats may hold slots.
+const SLOT_RETRY_MIN_MS = 1_500;
+const SLOT_RETRY_MAX_MS = 10_000;
+const SLOT_WAIT_LIMIT_MS = 5 * 60_000;
 
 type RunningCompareTurn = {
   // null until the server created the messages; the turn then belongs to whichever chat is open.
@@ -40,9 +41,11 @@ function summarizableAnswerID(result: SendMessageResult | null): string | null {
  * fails on its own.
  */
 export function useChatCompareTurn({
+  collectVisibleUIStates,
   conversationScopeKey,
   submitMessage,
 }: {
+  collectVisibleUIStates: () => MessageUIStateInput[] | undefined;
   conversationScopeKey: string;
   submitMessage: (input: SubmitChatMessageInput) => Promise<boolean>;
 }) {
@@ -61,7 +64,7 @@ export function useChatCompareTurn({
       const turn: RunningCompareTurn = { conversationScopeKey: null, runIDs: new Set(), stopped: false };
       setRunningTurns((current) => [...current, turn]);
 
-      const startRun = (input: SubmitChatMessageInput) => {
+      const startRun = (input: SubmitChatMessageInput, handleLimit = false) => {
         const outcome: CompareRunOutcome = { result: null, concurrencyLimited: false };
         let resolveCreated: (created: CreatedChatMessages | null) => void = () => undefined;
         const created = new Promise<CreatedChatMessages | null>((resolve) => {
@@ -74,15 +77,22 @@ export function useChatCompareTurn({
           onCompleted: (result) => {
             outcome.result = result;
           },
+          onConcurrencyLimited: handleLimit
+            ? () => {
+                outcome.concurrencyLimited = true;
+              }
+            : undefined,
         }).then(() => {
           resolveCreated(null);
           return outcome;
         });
-        return { created, finished, outcome };
+        return { created, finished };
       };
 
       try {
-        const first = startRun({ ...submission, quiet: autoSummary });
+        // Later runs can start after the user opened another chat, so the state is taken once, now.
+        const uiStates = collectVisibleUIStates();
+        const first = startRun({ ...submission, uiStates, quiet: autoSummary });
         const created = await first.created;
         if (!created) {
           return;
@@ -100,25 +110,17 @@ export function useChatCompareTurn({
           sourceMessagePublicID: created.assistantPublicID,
           target: created.target,
           keepConversationModel: true,
+          uiStates,
         };
-        const startSibling = (input: Partial<SubmitChatMessageInput>, reportLimit = false) => {
-          const run = startRun({
-            ...sibling,
-            ...input,
-            onConcurrencyLimited: reportLimit
-              ? undefined
-              : () => {
-                  run.outcome.concurrencyLimited = true;
-                },
-          });
-          return run;
-        };
+        const startSibling = (input: Partial<SubmitChatMessageInput>, handleLimit = true) =>
+          startRun({ ...sibling, ...input }, handleLimit);
         // Waits for a free slot; the last attempt shows the limit like any other failed message.
         const runWhenSlotIsFree = async (input: Partial<SubmitChatMessageInput>) => {
-          for (let attempt = 1; ; attempt += 1) {
-            const outcome = await startSibling(input, attempt === SLOT_RETRY_LIMIT).finished;
+          const deadline = Date.now() + SLOT_WAIT_LIMIT_MS;
+          for (let delay = SLOT_RETRY_MIN_MS; ; delay = Math.min(delay * 1.5, SLOT_RETRY_MAX_MS)) {
+            const outcome = await startSibling(input, Date.now() < deadline).finished;
             if (!outcome.concurrencyLimited) return outcome;
-            await new Promise((resolve) => window.setTimeout(resolve, SLOT_RETRY_INTERVAL_MS));
+            await new Promise((resolve) => window.setTimeout(resolve, delay));
             if (turn.stopped) return outcome;
           }
         };
@@ -159,7 +161,7 @@ export function useChatCompareTurn({
         setRunningTurns((current) => current.filter((item) => item !== turn));
       }
     },
-    [submitMessage],
+    [collectVisibleUIStates, submitMessage],
   );
 
   const visibleTurn = runningTurns.find(

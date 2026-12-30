@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import * as React from "react";
 import { toast } from "sonner";
 import {
+  buildCompareTurns,
   type ChatCompareTurn,
   currentCompareVersion,
   isSummarizableAnswer,
@@ -25,6 +26,7 @@ import type {
   ConversationOptions,
   MessageBranchReason,
   MessageDTO,
+  MessageUIStateInput,
   SendMessageResult,
 } from "@/shared/api/conversation-types";
 import { resolveAccessToken } from "@/shared/auth/resolve-access-token";
@@ -53,6 +55,8 @@ export type SubmitChatMessageInput = {
   target?: ChatSubmissionTarget;
   // The answers a "summary" run consolidates.
   compareAnswerPublicIDs?: string[];
+  // Interactive component state for this turn; collected from the visible branch when absent.
+  uiStates?: MessageUIStateInput[];
   // No completion notification; a compare turn announces only its last step.
   quiet?: boolean;
   onRunStarted?: (runID: string) => void;
@@ -111,9 +115,50 @@ export function useChatMessageActions({
     [submitMessage, t],
   );
 
+  const submitCompareSummary = React.useCallback(
+    async (turn: ChatCompareTurn, platformModelName?: string) => {
+      const user = combinedMessages.find((item) => item.publicID === turn.userPublicID);
+      const answers = turn.columns
+        .map((column) => currentCompareVersion(column, turn.selectedPublicID))
+        .filter(isSummarizableAnswer);
+      if (!user || !resolvePersistedPublicID(user.publicID) || answers.length < MIN_SUMMARY_ANSWERS) {
+        toast.error(t("compareSummaryUnavailable"));
+        return;
+      }
+      await submitMessage({
+        content: user.content.trim(),
+        currentAttachments: toPendingAttachments(user),
+        resetComposer: false,
+        parentMessagePublicID: user.publicID,
+        sourceMessagePublicID: answers[0].publicID,
+        branchReason: "summary",
+        compareAnswerPublicIDs: answers.map((item) => item.publicID),
+        platformModelName,
+        keepConversationModel: true,
+      });
+    },
+    [combinedMessages, submitMessage, t],
+  );
+
+  const onSummarizeCompareTurn = React.useCallback(
+    (turn: ChatCompareTurn) => submitCompareSummary(turn),
+    [submitCompareSummary],
+  );
+
   // Retries the turn with the composer's current settings, including its reasoning effort.
   const onRetryAssistantMessage = React.useCallback(
     async (message: ChatAreaMessage) => {
+      // A plain retry would answer the question again; a summary has to consolidate the answers again.
+      const summarizedTurn =
+        message.branchReason === "summary"
+          ? Array.from(buildCompareTurns(combinedMessages, visibleMessages).values()).find(
+              (turn) => turn.userPublicID === message.parentPublicID,
+            )
+          : undefined;
+      if (summarizedTurn) {
+        await submitCompareSummary(summarizedTurn, message.platformModelName);
+        return;
+      }
       const parentUser = combinedMessages.find(
         (item) => item.publicID === message.parentPublicID && item.role === "user",
       );
@@ -149,31 +194,7 @@ export function useChatMessageActions({
           : {}),
       });
     },
-    [combinedMessages, submitMessage, t, visibleMessages],
-  );
-
-  const onSummarizeCompareTurn = React.useCallback(
-    async (turn: ChatCompareTurn) => {
-      const user = combinedMessages.find((item) => item.publicID === turn.userPublicID);
-      const answers = turn.columns
-        .map((column) => currentCompareVersion(column, turn.selectedPublicID))
-        .filter(isSummarizableAnswer);
-      if (!user || !resolvePersistedPublicID(user.publicID) || answers.length < MIN_SUMMARY_ANSWERS) {
-        toast.error(t("compareSummaryUnavailable"));
-        return;
-      }
-      await submitMessage({
-        content: user.content.trim(),
-        currentAttachments: toPendingAttachments(user),
-        resetComposer: false,
-        parentMessagePublicID: user.publicID,
-        sourceMessagePublicID: answers[0].publicID,
-        branchReason: "summary",
-        compareAnswerPublicIDs: answers.map((item) => item.publicID),
-        keepConversationModel: true,
-      });
-    },
-    [combinedMessages, submitMessage, t],
+    [combinedMessages, submitCompareSummary, submitMessage, t, visibleMessages],
   );
 
   const onSelectMessageBranch = React.useCallback(
