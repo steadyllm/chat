@@ -1190,6 +1190,11 @@
     "empty": "该模型没有可调参数。"
   },
   "compare": {
+    "paneCount": "同屏数量",
+    "panes": "{count, plural, =1 {单个模型回答} other {# 个模型同屏}}",
+    "paneModels": "由 {models} 同时回答，每个模型分别计费。点输入框里的同屏按钮可以换模型。",
+    "modelSeparator": "、",
+    "fewerModels": "当前只有 {count} 个可用的对话模型。",
     "title": "多模型同屏",
     "enabled": "{count} 个模型同屏回答",
     "description": "每条消息由 {model} 和下面选中的模型（最多 {limit} 个）同时回答，各模型分别计费。",

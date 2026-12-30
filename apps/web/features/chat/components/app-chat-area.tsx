@@ -15,6 +15,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { resolveModelOptionLabel } from "@/entities/model";
 import { ConversationShareDialog, sharePatchFromDTO, useSidebarConversationField } from "@/entities/conversation";
 import { ChatArea, ChatAreaLoadError, ChatAreaSkeleton } from "@/features/chat/components/sections/chat-area";
 import { ChatArtifactWorkspace } from "@/features/chat/components/sections/chat-artifact";
@@ -54,7 +55,7 @@ import { useChatConversationDefaults } from "@/features/chat/hooks/use-chat-conv
 import { useChatTemporaryRuntime } from "@/features/chat/hooks/use-chat-temporary-runtime";
 import { useChatUIBlockStateRuntime } from "@/features/chat/hooks/use-chat-ui-block-state";
 import { filterAvailableMCPToolIDs } from "@/features/chat/model/chat-mcp-tool-defaults";
-import { withComparedMessages } from "@/features/chat/model/chat-compare";
+import { isCompareChatModel, withComparedMessages } from "@/features/chat/model/chat-compare";
 import type { ChatAreaMessage, } from "@/features/chat/types/messages";
 import { useSettingsChatPreferences } from "@/features/settings";
 import { cn } from "@/lib/utils";
@@ -850,6 +851,15 @@ export function AppChatArea() {
   const isConversationLoadFailed = !temporaryMode && Boolean(conversationID) && !loading && errorMsg.trim().length > 0 && visibleMessageCount === 0;
   const shouldUseCenteredComposer =
     !isConversationLoading && !isConversationLoadFailed && !composerConversationMode && displayMessages.length === 0;
+  const missingComparePanes = compare.paneCount - 1 - compare.compareModels.length;
+  const compareHint = temporaryMode || compare.paneCount === 1 || modelsLoading || !selectedModel || !isCompareChatModel(selectedModel)
+    ? ""
+    : [
+        t("compare.paneModels", {
+          models: [selectedPlatformModelName, ...compare.compareModels].map((name) => resolveModelOptionLabel(name)).join(t("compare.modelSeparator")),
+        }),
+        missingComparePanes > 0 ? t("compare.fewerModels", { count: compare.compareModels.length + 1 }) : "",
+      ].join(" ");
   const modeControl = !conversationID ? (
     <TemporaryChatModeControl
       active={temporaryMode}
@@ -884,6 +894,7 @@ export function AppChatArea() {
             contentWidthClassName={chatContentWidthClassName}
           >
             <ChatInput {...chatInputProps} />
+            {compareHint ? <p className="mt-3 px-3 text-xs leading-5 text-muted-foreground">{compareHint}</p> : null}
           </ChatEmptyState>
         </div>
       ) : (

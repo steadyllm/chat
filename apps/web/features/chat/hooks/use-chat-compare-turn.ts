@@ -140,13 +140,17 @@ export function useChatCompareTurn({
           await run.created;
           runs.push({ model, finished: run.finished });
         }
-        const outcomes = await Promise.all(runs.map((run) => run.finished));
-        // Plans that allow a single paid request at a time get the remaining answers one by one.
-        for (let index = 0; index < outcomes.length; index += 1) {
-          if (outcomes[index].concurrencyLimited && !turn.stopped) {
-            outcomes[index] = await runWhenSlotIsFree(comparedInput(runs[index].model));
-          }
-        }
+        // Answers beyond the user's paid request slots follow one by one, as soon as a slot is free.
+        let waiting: Promise<unknown> = Promise.resolve();
+        const outcomes = await Promise.all(
+          runs.map(async (run) => {
+            const outcome = await run.finished;
+            if (!outcome.concurrencyLimited) return outcome;
+            const retried = waiting.then(() => (turn.stopped ? outcome : runWhenSlotIsFree(comparedInput(run.model))));
+            waiting = retried;
+            return retried;
+          }),
+        );
 
         const answerIDs = outcomes.map((outcome) => summarizableAnswerID(outcome.result)).filter((id) => id !== null);
         if (!autoSummary || turn.stopped || answerIDs.length < MIN_SUMMARY_ANSWERS) {

@@ -9,6 +9,7 @@ import { resolveModelOptionLabel } from "@/entities/model";
 import {
   type ChatCompareColumn,
   type ChatCompareTurn,
+  compareGridColumns,
   currentCompareVersion,
   isLiveMessage,
   isSummarizableAnswer,
@@ -107,22 +108,24 @@ export function ChatCompareTurnView({
 
   return (
     <div className="flex w-full min-w-0 flex-col gap-4" data-chat-compare-turn="">
-      {/* Wider than the reading column when the chat area has room, so the answers fit on one screen. */}
+      {/* Wider than the reading column when the chat area has room, so the answers fit on one screen.
+          A wide chat area shows a grid; with two rows each pane scrolls on its own. */}
       <div
-        className="ml-[calc((100%-var(--compare-width))/2)] flex w-[var(--compare-width)] snap-x items-stretch gap-3 overflow-x-auto pb-1 [--compare-width:max(100%,min(100cqw-6rem,var(--compare-columns)*24rem))] max-sm:snap-mandatory [[data-screenshot-capturing=true]_&]:flex-wrap [[data-screenshot-capturing=true]_&]:[--compare-width:100%] [.chat-screenshot-selectable_&]:[--compare-width:100%]"
+        className="ml-[calc((100%-var(--compare-width))/2)] flex w-[var(--compare-width)] snap-x items-stretch gap-3 overflow-x-auto pb-1 [--compare-width:max(100%,min(100cqw-6rem,var(--compare-columns)*28rem))] max-sm:snap-mandatory @3xl:grid @3xl:grid-cols-[repeat(var(--compare-columns),minmax(15rem,1fr))] [[data-screenshot-capturing=true]_&]:flex [[data-screenshot-capturing=true]_&]:flex-wrap [[data-screenshot-capturing=true]_&]:[--compare-width:100%] [.chat-screenshot-selectable_&]:[--compare-width:100%]"
         // Type assertion: CSSProperties does not declare custom properties.
-        style={{ "--compare-columns": columns.length } as React.CSSProperties}
+        style={{ "--compare-columns": compareGridColumns(columns.length) } as React.CSSProperties}
       >
         {columns.map(({ column, message, onCycle }) => (
           <section
             key={column.key}
             aria-label={resolveModelOptionLabel(message.platformModelName ?? "")}
             className={cn(
-              "flex min-w-[min(20rem,88%)] flex-1 sm:min-w-60 snap-start flex-col rounded-xl border px-3.5 pb-3 pt-2",
+              "relative flex min-w-[min(20rem,88%)] flex-1 sm:min-w-60 snap-start flex-col rounded-xl border px-3.5 pb-3 pt-2",
+              columns.length > 3 && "@3xl:max-h-[max(15rem,calc((100svh-14rem)/2))] @3xl:overflow-y-auto [[data-screenshot-capturing=true]_&]:max-h-none",
               message.publicID === turn.selectedPublicID && !generating ? "border-foreground/25" : "border-border/60",
             )}
           >
-            <header className="mb-1 flex h-7 min-w-0 items-center justify-between gap-2">
+            <header className="sticky top-0 z-10 mb-1 flex h-7 min-w-0 bg-background items-center justify-between gap-2">
               <span className="min-w-0 truncate text-xs font-medium text-foreground">
                 {resolveModelOptionLabel(message.platformModelName ?? "")}
               </span>

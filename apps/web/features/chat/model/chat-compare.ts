@@ -11,8 +11,8 @@ import type { ChatAreaMessage } from "@/features/chat/types/messages";
 import type { ConversationOptions } from "@/shared/api/conversation-types";
 
 // The composer's own model plus this many others. The server runs at most five paid requests per
-// user at once, so four answers always leave room for one more generation.
-export const MAX_COMPARE_EXTRA_MODELS = 3;
+// user at once; answers beyond that wait for a free slot.
+export const MAX_COMPARE_EXTRA_MODELS = 5;
 export const MIN_SUMMARY_ANSWERS = 2;
 
 export type ChatCompareColumn = {
@@ -36,19 +36,41 @@ export function isCompareChatModel(model: ChatModelOption): boolean {
   return model.kinds.length === 0 || model.kinds.includes("chat");
 }
 
-/** Keeps the extra models that can still answer: known chat models other than the composer's own. */
+/**
+ * The models that answer next to the composer's own: the user's picks that can still answer, then,
+ * while panes are left, one model of every vendor not shown yet, then the rest in list order.
+ */
 export function resolveCompareModels(
   modelOptions: readonly ChatModelOption[],
   selectedPlatformModelName: string,
-  compareModelNames: readonly string[],
+  pickedModelNames: readonly string[],
+  extraPaneCount: number,
 ): string[] {
-  const available = new Set(modelOptions.filter(isCompareChatModel).map((item) => item.platformModelName));
-  if (!available.has(selectedPlatformModelName)) {
+  const available = new Map(modelOptions.filter(isCompareChatModel).map((item) => [item.platformModelName, item]));
+  const selected = available.get(selectedPlatformModelName);
+  if (!selected) {
     return [];
   }
-  return Array.from(new Set(compareModelNames))
-    .filter((name) => name !== selectedPlatformModelName && available.has(name))
-    .slice(0, MAX_COMPARE_EXTRA_MODELS);
+  available.delete(selectedPlatformModelName);
+  const limit = Math.min(extraPaneCount, MAX_COMPARE_EXTRA_MODELS);
+  const names = new Set(pickedModelNames.filter((name) => available.has(name)));
+  const vendors = new Set([selected.vendor, ...Array.from(names, (name) => available.get(name)?.vendor)]);
+  if (names.size < limit) {
+    for (const [name, model] of available) {
+      if (!vendors.has(model.vendor)) {
+        vendors.add(model.vendor);
+        names.add(name);
+      }
+    }
+    for (const name of available.keys()) names.add(name);
+  }
+  return Array.from(names).slice(0, limit);
+}
+
+/** Panes per row: four answers make a 2 x 2 grid, five or six use rows of three. */
+export function compareGridColumns(paneCount: number): number {
+  if (paneCount === 4) return 2;
+  return Math.min(paneCount, 3);
 }
 
 /** Options for a model other than the composer's: what the user last set for it, else its defaults. */

@@ -11,6 +11,9 @@ type ChatSessionContextValue = {
   detachConversationRun: (runID: string) => void;
   finishConversationRun: (runID: string) => void;
   registerConversationRun: (runID: string, conversationPublicID: string) => void;
+  // How many models answer each message side by side; the sidebar and the composer both set it.
+  comparePaneCount: number;
+  setComparePaneCount: (count: number) => void;
   requestNewConversation: (options?: { projectID?: string }) => void;
 };
 
@@ -19,6 +22,7 @@ const ConversationRunStoreContext = React.createContext<ConversationRunStore | n
 
 export function ChatSessionProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = React.useState({ revision: 0, projectID: "" });
+  const [comparePaneCount, setComparePaneCount] = React.useState(1);
   const {
     detachConversationRun,
     finishConversationRun,
@@ -38,9 +42,12 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
       detachConversationRun,
       finishConversationRun,
       registerConversationRun,
+      comparePaneCount,
+      setComparePaneCount,
       requestNewConversation,
     }),
     [
+      comparePaneCount,
       detachConversationRun,
       finishConversationRun,
       registerConversationRun,

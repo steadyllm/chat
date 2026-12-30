@@ -1190,6 +1190,11 @@
     "empty": "This model has no adjustable parameters."
   },
   "compare": {
+    "paneCount": "Models side by side",
+    "panes": "{count, plural, =1 {One model answers} other {# models side by side}}",
+    "paneModels": "{models} will answer together, each billed separately. Use the side-by-side button in the composer to change models.",
+    "modelSeparator": ", ",
+    "fewerModels": "{count, plural, one {Only # chat model is available.} other {Only # chat models are available.}}",
     "title": "Compare models",
     "enabled": "{count} models answer side by side",
     "description": "{model} and the models you pick below (up to {limit}) all answer each message. Each model is billed separately.",
