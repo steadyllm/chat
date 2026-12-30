@@ -458,6 +458,8 @@ export interface BillingConfigRequest {
   nativeToolBillingEnabled?: boolean;
   nativeToolPricing?: NativeToolPricingRequest[];
   /** @min 0 */
+  overdraftLimitUSD?: number;
+  /** @min 0 */
   prepaidAmountUSD?: number;
   usdToCNYRate?: number;
 }
@@ -468,6 +470,7 @@ export interface BillingConfigResponse {
   mode: string;
   nativeToolBillingEnabled: boolean;
   nativeToolPricing: NativeToolPricingResponse[];
+  overdraftLimitUSD: number;
   paymentProviders: string[];
   prepaidAmountNanousd: number;
   prepaidAmountUSD: number;
@@ -5338,12 +5341,14 @@ export interface UsageLogResponse {
   isFreeModel: boolean;
   latencyMS: number;
   outputTokens: number;
+  overdraftUSD: number;
   platformModelName: string;
   pricingSnapshotJSON: string;
   providerProtocol: string;
   reasoningTokens: number;
   routedBindingCode: string;
   serviceTier: string;
+  uncollectedUSD: number;
   updatedAt: string;
   upstreamModelName: string;
   upstreamName: string;
@@ -5374,6 +5379,27 @@ export interface UsageMonthlyResponse {
   reasoningTokens: number;
   recordCount: number;
   totalTokens: number;
+}
+
+export interface UsageOverageResponse {
+  callCount: number;
+  maxUSD: number;
+  negativeBalanceUSD: number;
+  negativeBalanceUsers: number;
+  overdraftUSD: number;
+  uncollectedUSD: number;
+  users: UsageOverageUserResponse[];
+}
+
+export interface UsageOverageUserResponse {
+  balanceUSD: number;
+  callCount: number;
+  maxUSD: number;
+  overdraftUSD: number;
+  uncollectedUSD: number;
+  userID: number;
+  userLabel: string;
+  username: string;
 }
 
 export interface UsageStatisticsMetricsResponse {
@@ -5407,6 +5433,7 @@ export interface UsageStatisticsModelRankResponse {
 }
 
 export interface UsageStatisticsResponse {
+  overage: UsageOverageResponse;
   range: {
     endDate: string;
     granularity: string;
@@ -6078,7 +6105,7 @@ export namespace Admin {
   export namespace CallLogsList {
     export type RequestParams = {};
     export type RequestQuery = {
-      /** 计费模式筛选：free/token/call/duration/tiered */
+      /** 计费模式筛选：free/token/call/duration/tiered/overage（有超额） */
       billing_mode?: string;
       /** 创建时间起点(RFC3339) */
       created_from?: string;

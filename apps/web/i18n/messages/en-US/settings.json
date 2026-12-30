@@ -511,7 +511,7 @@
       "nextRestore": "Next credit recovery: {time}",
       "reset": "Resets: {time}",
       "noReset": "No definite recovery time yet",
-      "monthlyHard": "When a monthly, weekly or hourly limit runs out, usage is paid from your top-up balance, which never goes below 0. When both run out, billable requests pause until the limit recovers or you top up."
+      "monthlyHard": "When a monthly, weekly or hourly limit runs out, usage is paid from your top-up balance. When both run out, billable requests pause until the limit recovers or you top up. The last request may cost slightly more than your balance; the difference becomes a small negative balance that your next top-up repays."
     },
     "periodUsage": {
       "title": "Plan usage",

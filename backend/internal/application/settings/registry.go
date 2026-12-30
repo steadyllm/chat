@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/extraction"
+	domainbilling "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/domain/billing"
 	domainsettings "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/domain/settings"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/infra/config"
 	extractionport "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/ports/extraction"
@@ -101,6 +102,8 @@ var settingSpecs = []settingSpec{
 		Validate: oneOf("self", "period", "usage")},
 	{Namespace: "billing", Key: "prepaid_amount_usd", ValueType: "string", Default: "0", Description: "每个付费调用预留的风险预算(美元)，0表示按剩余槽位动态分配可用预算，最多5个并发调用",
 		Validate: floatRange(0, 1000000)},
+	{Namespace: "billing", Key: "overdraft_limit_usd", ValueType: "string", Default: strconv.FormatFloat(domainbilling.DefaultOverdraftLimitUSD, 'f', -1, 64), Description: "实际用量超过预留时，单个用户的充值余额最低可扣到负多少美元，0表示不允许负数",
+		Validate: floatRange(0, domainbilling.MaxOverdraftLimitUSD)},
 	{Namespace: "billing", Key: "native_tool_billing_enabled", ValueType: "bool", Default: "true", Description: "是否按官方默认价格计费模型原生工具调用",
 		Validate: boolValue()},
 	{Namespace: "billing", Key: "native_tool_pricing_json", ValueType: "json", Default: nativetool.DefaultPricingJSON(), Description: "官方原生工具计费覆盖 JSON，按 toolKey 配置 priceNanousd、unit、priceLabel、billable",

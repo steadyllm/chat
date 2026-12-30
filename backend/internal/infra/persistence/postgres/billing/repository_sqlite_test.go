@@ -1041,6 +1041,7 @@ func TestReservePeriodUsageDefaultBudgetAllowsFiveConcurrentCalls(t *testing.T) 
 
 func TestSettlePeriodUsageCapsChargeWithoutWallet(t *testing.T) {
 	db := openBillingSQLiteTestDB(t)
+	setOverdraftLimit(t, db, 0)
 	repo := NewRepo(db)
 	ctx := context.Background()
 	now := time.Now().Truncate(time.Microsecond)
@@ -1166,9 +1167,10 @@ func TestSettlePeriodUsageCapsChargeWithoutWallet(t *testing.T) {
 	}
 }
 
-func TestSettlePeriodUsageWithoutReservationCannotCreateDebt(t *testing.T) {
+func TestSettlePeriodUsageWithoutReservationStopsAtOverdraftLimit(t *testing.T) {
 	db := openBillingSQLiteTestDB(t)
 	repo := NewRepo(db)
+	setOverdraftLimit(t, db, 50)
 	ctx := context.Background()
 	now := time.Date(2026, 7, 14, 12, 0, 0, 0, time.UTC)
 	periodStart := now.Add(-2 * time.Hour)
@@ -1209,7 +1211,7 @@ func TestSettlePeriodUsageWithoutReservationCannotCreateDebt(t *testing.T) {
 		t.Fatalf("SettlePeriodUsage() error = %v", err)
 	}
 
-	if usage.BilledNanousd != 200 || usage.BalanceChargedNanousd != 100 || usage.BalanceAfterNanousd == nil || *usage.BalanceAfterNanousd != 0 {
+	if usage.BilledNanousd != 250 || usage.BalanceChargedNanousd != 150 || usage.OverdraftNanousd != 50 || usage.UncollectedNanousd != 250 || usage.BalanceAfterNanousd == nil || *usage.BalanceAfterNanousd != -50 {
 		t.Fatalf("unreserved usage escaped quota: %+v", usage)
 	}
 	var snapshot map[string]any
@@ -1219,8 +1221,8 @@ func TestSettlePeriodUsageWithoutReservationCannotCreateDebt(t *testing.T) {
 	if got := int64(snapshot["period_credit_covered_nanousd"].(float64)); got != 100 {
 		t.Fatalf("period credit covered = %d, want 100", got)
 	}
-	if got := int64(snapshot["period_capped_nanousd"].(float64)); got != 300 {
-		t.Fatalf("period overage = %d, want 300", got)
+	if got := int64(snapshot["period_capped_nanousd"].(float64)); got != 250 {
+		t.Fatalf("period overage = %d, want 250", got)
 	}
 }
 
@@ -1413,7 +1415,7 @@ func openBillingSQLiteTestDB(t *testing.T) *gorm.DB {
 		_ = sqlDB.Close()
 	})
 
-	if err := db.AutoMigrate(&models.UsageLedger{}, &models.BillingAccount{}, &models.BalanceTransaction{}, &models.UsageReservation{}, &models.Redemption{}, &models.ConversationRun{}); err != nil {
+	if err := db.AutoMigrate(&models.UsageLedger{}, &models.BillingAccount{}, &models.BalanceTransaction{}, &models.UsageReservation{}, &models.Redemption{}, &models.ConversationRun{}, &models.SystemSetting{}); err != nil {
 		t.Fatalf("migrate billing tables: %v", err)
 	}
 	return db

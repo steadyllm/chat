@@ -32,7 +32,7 @@ func TestReserveUsageBalanceSerializesConcurrentPostgresRequests(t *testing.T) {
 	}
 	sqlDB.SetMaxOpenConns(8)
 	defer sqlDB.Close()
-	if err = db.AutoMigrate(&models.UsageLedger{}, &models.BillingAccount{}, &models.BalanceTransaction{}, &models.UsageReservation{}); err != nil {
+	if err = db.AutoMigrate(&models.UsageLedger{}, &models.BillingAccount{}, &models.BalanceTransaction{}, &models.UsageReservation{}, &models.SystemSetting{}); err != nil {
 		t.Fatalf("migrate billing tables: %v", err)
 	}
 
@@ -46,6 +46,7 @@ func TestReserveUsageBalanceSerializesConcurrentPostgresRequests(t *testing.T) {
 		_ = db.Where("user_id = ?", userID).Delete(&models.BillingAccount{}).Error
 	}()
 
+	setOverdraftLimit(t, db, 0)
 	repo := NewRepo(db)
 	start := make(chan struct{})
 	requestCount := domainbilling.UsageReservationMaxActivePerUser + 1
@@ -102,7 +103,7 @@ func TestQuotaWindowsSerializeConcurrentPostgresRequests(t *testing.T) {
 	}
 	sqlDB.SetMaxOpenConns(8)
 	defer sqlDB.Close()
-	if err := db.AutoMigrate(&models.BillingAccount{}, &models.UsageLedger{}, &models.BalanceTransaction{}, &models.UsageReservation{}); err != nil {
+	if err := db.AutoMigrate(&models.BillingAccount{}, &models.UsageLedger{}, &models.BalanceTransaction{}, &models.UsageReservation{}, &models.SystemSetting{}); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
@@ -125,6 +126,7 @@ func TestQuotaWindowsSerializeConcurrentPostgresRequests(t *testing.T) {
 			})
 		})
 	}
+	setOverdraftLimit(t, db, 0)
 	repo := NewRepo(db)
 	ctx := context.Background()
 	for _, tc := range []struct {
@@ -240,6 +242,7 @@ func TestQuotaWindowsSerializeConcurrentPostgresRequests(t *testing.T) {
 }
 
 func testPeriodPostgresConcurrency(t *testing.T, db *gorm.DB, free bool, monthly, budget int64, policy domainbilling.QuotaPolicy) {
+	setOverdraftLimit(t, db, 0)
 	repo := NewRepo(db)
 	ctx := t.Context()
 	id := uint(time.Now().UnixNano()%1_000_000_000) + 1

@@ -10,6 +10,7 @@ import (
 
 	appbilling "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/billing"
 	appsettings "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/settings"
+	domainbilling "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/domain/billing"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/infra/config"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/shared/pagination"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/shared/response"
@@ -92,6 +93,7 @@ func (h *Handler) GetBillingConfig(c *gin.Context) {
 func (h *Handler) loadBillingConfig(ctx context.Context) (BillingConfigResponse, error) {
 	mode := "self"
 	prepaidAmountUSD := 0.0
+	overdraftLimitUSD := domainbilling.DefaultOverdraftLimitUSD
 	nativeToolBillingEnabled := true
 	nativeToolPricingJSON := ""
 	paymentProviders := []string{}
@@ -113,6 +115,10 @@ func (h *Handler) loadBillingConfig(ctx context.Context) (BillingConfigResponse,
 			case "prepaid_amount_usd":
 				if parsed, parseErr := strconv.ParseFloat(value, 64); parseErr == nil && parsed >= 0 {
 					prepaidAmountUSD = parsed
+				}
+			case "overdraft_limit_usd":
+				if parsed, parseErr := strconv.ParseFloat(value, 64); parseErr == nil && parsed >= 0 {
+					overdraftLimitUSD = parsed
 				}
 			case "native_tool_billing_enabled":
 				if parsed, parseErr := strconv.ParseBool(value); parseErr == nil {
@@ -143,6 +149,7 @@ func (h *Handler) loadBillingConfig(ctx context.Context) (BillingConfigResponse,
 		Mode:                     mode,
 		PrepaidAmountUSD:         prepaidAmountUSD,
 		PrepaidAmountNanousd:     usdToNanousd(prepaidAmountUSD),
+		OverdraftLimitUSD:        overdraftLimitUSD,
 		NativeToolBillingEnabled: nativeToolBillingEnabled,
 		NativeToolPricing:        toNativeToolPricingResponses(nativeToolPricing),
 		PaymentProviders:         paymentProviders,
@@ -183,6 +190,13 @@ func (h *Handler) PatchBillingConfig(c *gin.Context) {
 			Namespace: "billing",
 			Key:       "prepaid_amount_usd",
 			Value:     strconv.FormatFloat(*req.PrepaidAmountUSD, 'f', -1, 64),
+		})
+	}
+	if req.OverdraftLimitUSD != nil {
+		patches = append(patches, appsettings.PatchItem{
+			Namespace: "billing",
+			Key:       "overdraft_limit_usd",
+			Value:     strconv.FormatFloat(*req.OverdraftLimitUSD, 'f', -1, 64),
 		})
 	}
 	if req.USDToCNYRate != nil {
@@ -244,6 +258,7 @@ func (h *Handler) PatchBillingConfig(c *gin.Context) {
 		map[string]any{
 			"mode":                        mode,
 			"prepaid_amount_usd":          req.PrepaidAmountUSD,
+			"overdraft_limit_usd":         req.OverdraftLimitUSD,
 			"usd_to_cny_rate":             req.USDToCNYRate,
 			"display_currency":            req.DisplayCurrency,
 			"native_tool_billing_enabled": req.NativeToolBillingEnabled,

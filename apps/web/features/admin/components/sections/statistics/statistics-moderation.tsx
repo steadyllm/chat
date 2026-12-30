@@ -19,6 +19,7 @@ import type { DailyStat } from "@/features/admin/api/content-moderation";
 import { useAdminStatisticsModeration } from "@/features/admin/hooks/use-admin-statistics-moderation";
 import { cn } from "@/lib/utils";
 import { isOneOf } from "@/shared/lib/type-guards";
+import { MetricCard } from "./statistics-metric-card";
 
 const TREND_METRICS = ["checks", "hits", "failures"] as const;
 type TrendMetric = (typeof TREND_METRICS)[number];
@@ -34,32 +35,6 @@ type DayAggregate = {
   latencySumMS: number;
   latencyCount: number;
 };
-
-function MetricCard({
-  label,
-  value,
-  icon,
-  loading,
-}: {
-  label: string;
-  value: string;
-  icon: React.ReactNode;
-  loading: boolean;
-}) {
-  return (
-    <div className="min-w-0 rounded-md bg-muted/35 px-3 py-3.5 md:px-4 md:py-4">
-      <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        <span className="text-foreground/55">{icon}</span>
-        <span>{label}</span>
-      </div>
-      {loading ? (
-        <Skeleton className="mt-3 h-7 w-28" />
-      ) : (
-        <p className="mt-2 truncate text-base font-semibold tabular-nums text-foreground md:text-lg">{value}</p>
-      )}
-    </div>
-  );
-}
 
 function compactNumber(value: number, locale: string): string {
   if (!Number.isFinite(value) || value === 0) return "0";

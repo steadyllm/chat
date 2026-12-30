@@ -44,6 +44,7 @@ const DEFAULT_BILLING_CONFIG: AdminBillingConfigDTO = {
   mode: "self",
   prepaidAmountUSD: 0,
   prepaidAmountNanousd: 0,
+  overdraftLimitUSD: 1,
   nativeToolBillingEnabled: true,
   nativeToolPricing: [],
   paymentProviders: [],

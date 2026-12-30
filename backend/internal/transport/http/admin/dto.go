@@ -267,6 +267,8 @@ type UsageLogResponse struct {
 	BilledCurrency      string    `json:"billedCurrency"`
 	BilledNanousd       int64     `json:"billedNanousd"`
 	BilledUSD           float64   `json:"billedUSD"`
+	OverdraftUSD        float64   `json:"overdraftUSD"`
+	UncollectedUSD      float64   `json:"uncollectedUSD"`
 	BalanceAfterNanousd *int64    `json:"balanceAfterNanousd" extensions:"x-nullable,!x-omitempty"`
 	BalanceAfterUSD     *float64  `json:"balanceAfterUSD" extensions:"x-nullable,!x-omitempty"`
 	PricingSnapshotJSON string    `json:"pricingSnapshotJSON"`
@@ -324,6 +326,32 @@ type UsageStatisticsResponse struct {
 	Trend     []UsageStatisticsTrendResponse     `json:"trend"`
 	TopModels []UsageStatisticsModelRankResponse `json:"topModels"`
 	TopUsers  []UsageStatisticsUserRankResponse  `json:"topUsers"`
+	Overage   UsageOverageResponse               `json:"overage"`
+}
+
+// UsageOverageResponse 超出额度和余额的用量汇总。负余额为全站当前值，不受筛选影响。
+type UsageOverageResponse struct {
+	UsageOverageMetricsResponse
+	NegativeBalanceUsers int64                      `json:"negativeBalanceUsers"`
+	NegativeBalanceUSD   float64                    `json:"negativeBalanceUSD"`
+	Users                []UsageOverageUserResponse `json:"users"`
+}
+
+// UsageOverageMetricsResponse 超额指标。
+type UsageOverageMetricsResponse struct {
+	CallCount      int64   `json:"callCount"`
+	OverdraftUSD   float64 `json:"overdraftUSD"`
+	UncollectedUSD float64 `json:"uncollectedUSD"`
+	MaxUSD         float64 `json:"maxUSD"`
+}
+
+// UsageOverageUserResponse 单个用户的超额与当前余额。
+type UsageOverageUserResponse struct {
+	UserID    uint   `json:"userID"`
+	UserLabel string `json:"userLabel"`
+	Username  string `json:"username"`
+	UsageOverageMetricsResponse
+	BalanceUSD float64 `json:"balanceUSD"`
 }
 
 // PaymentOrderResponse 支付订单记录响应。
@@ -863,6 +891,8 @@ func toUsageLogResponse(item domainbilling.UsageLedger, label appadmin.UserLabel
 		BilledCurrency:      item.BilledCurrency,
 		BilledNanousd:       item.BilledNanousd,
 		BilledUSD:           float64(item.BilledNanousd) / 1_000_000_000,
+		OverdraftUSD:        nanousdToUSD(item.OverdraftNanousd),
+		UncollectedUSD:      nanousdToUSD(item.UncollectedNanousd),
 		BalanceAfterNanousd: item.BalanceAfterNanousd,
 		BalanceAfterUSD:     nullableBalanceNanousdToUSD(item.BalanceAfterNanousd),
 		PricingSnapshotJSON: item.PricingSnapshotJSON,
@@ -921,6 +951,7 @@ func toUsageStatisticsResponse(
 		TopModels: make([]UsageStatisticsModelRankResponse, 0, len(item.TopModels)),
 		TopUsers:  make([]UsageStatisticsUserRankResponse, 0, len(item.TopUsers)),
 	}
+	result.Overage = toUsageOverageResponse(item.Overage, userLabels)
 	result.Range.StartDate = startDate.Format("2006-01-02")
 	result.Range.EndDate = endDate.Format("2006-01-02")
 	result.Range.Granularity = item.Granularity
@@ -941,6 +972,39 @@ func toUsageStatisticsResponse(
 			UserLabel:                      label.Label,
 			UsageStatisticsMetricsResponse: toUsageStatisticsMetricsResponse(rankedUser.Metrics),
 			Trend:                          toUsageStatisticsTrendResponses(rankedUser.Trend),
+		})
+	}
+	return result
+}
+
+func nanousdToUSD(value int64) float64 {
+	return float64(value) / 1_000_000_000
+}
+
+func toUsageOverageMetricsResponse(item domainbilling.UsageOverageMetrics) UsageOverageMetricsResponse {
+	return UsageOverageMetricsResponse{
+		CallCount:      item.CallCount,
+		OverdraftUSD:   nanousdToUSD(item.OverdraftNanousd),
+		UncollectedUSD: nanousdToUSD(item.UncollectedNanousd),
+		MaxUSD:         nanousdToUSD(item.MaxNanousd),
+	}
+}
+
+func toUsageOverageResponse(item domainbilling.UsageOverageStatistics, userLabels map[uint]appadmin.UserLabel) UsageOverageResponse {
+	result := UsageOverageResponse{
+		UsageOverageMetricsResponse: toUsageOverageMetricsResponse(item.UsageOverageMetrics),
+		NegativeBalanceUsers:        item.NegativeBalanceUsers,
+		NegativeBalanceUSD:          nanousdToUSD(item.NegativeBalanceNanousd),
+		Users:                       make([]UsageOverageUserResponse, 0, len(item.Users)),
+	}
+	for _, user := range item.Users {
+		label := userLabels[user.UserID]
+		result.Users = append(result.Users, UsageOverageUserResponse{
+			UserID:                      user.UserID,
+			UserLabel:                   label.Label,
+			Username:                    label.Username,
+			UsageOverageMetricsResponse: toUsageOverageMetricsResponse(user.UsageOverageMetrics),
+			BalanceUSD:                  nanousdToUSD(user.BalanceNanousd),
 		})
 	}
 	return result

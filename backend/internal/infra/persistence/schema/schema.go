@@ -178,8 +178,14 @@ func Migrate(db *gorm.DB) error {
 			return err
 		}
 	}
+	backfillOverage := db.Migrator().HasTable(&models.UsageLedger{}) && !db.Migrator().HasColumn(&models.UsageLedger{}, "uncollected_nanousd")
 	if err := db.AutoMigrate(Models()...); err != nil {
 		return err
+	}
+	if backfillOverage {
+		if err := backfillUsageLedgerUncollected(db); err != nil {
+			return err
+		}
 	}
 	if err := invalidateUnsignedFileEmbeddings(db); err != nil {
 		return err
@@ -251,6 +257,25 @@ func backfillContextArtifactMessageIDs(db *gorm.DB) error {
 				WHERE owners.record_id = chat_context_records.id
 			)
 	`).Error
+}
+
+// backfillUsageLedgerUncollected copies the uncollected amount that older
+// versions kept only in the pricing snapshot, so statistics include history.
+// It runs once, when the column is added.
+func backfillUsageLedgerUncollected(db *gorm.DB) error {
+	const condition = `pricing_snapshot_json LIKE '%"period_capped_nanousd":%'`
+	if db.Name() == "sqlite" {
+		return db.Exec(`
+			UPDATE billing_usage_ledgers
+			SET uncollected_nanousd = MAX(COALESCE(CAST(json_extract(pricing_snapshot_json, '$.period_capped_nanousd') AS INTEGER), 0), 0)
+			WHERE json_valid(pricing_snapshot_json) AND ` + condition).Error
+	}
+	// The snapshot is text: match the digits instead of casting to jsonb, so a
+	// damaged row cannot stop the server from starting.
+	return db.Exec(`
+		UPDATE billing_usage_ledgers
+		SET uncollected_nanousd = CAST(substring(pricing_snapshot_json from '"period_capped_nanousd":([1-9][0-9]{0,17})[,}]') AS bigint)
+		WHERE pricing_snapshot_json ~ '"period_capped_nanousd":[1-9][0-9]{0,17}[,}]'`).Error
 }
 
 func backfillUsageLedgerBillingAt(db *gorm.DB) error {

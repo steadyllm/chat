@@ -15,6 +15,7 @@ import { ADMIN_DATE_PICKER_TRIGGER_CLASSNAME } from "@/features/admin/components
 import { formatCount } from "@/features/admin/model/log-display";
 import {
   buildUsageBillingTooltipLines,
+  formatTooltipUsageCost,
   formatUsageCost,
   parseUsagePricingSnapshot,
   type UsageBillingLabels,
@@ -253,13 +254,27 @@ export function UsageLogCostCell({
   labels: UsageBillingLabels;
   billingDisplay: BillingDisplayOptions;
 }) {
+  const t = useTranslations("adminLogs.usage.billing");
   const lines = buildUsageBillingTooltipLines(item, labels, billingDisplay);
+  const overage = item.overdraftUSD + item.uncollectedUSD;
+  if (overage > 0) {
+    lines.push(
+      { type: "divider" },
+      { type: "row", left: t("overdraft"), right: formatTooltipUsageCost(item.overdraftUSD, billingDisplay) },
+      { type: "row", left: t("uncollected"), right: formatTooltipUsageCost(item.uncollectedUSD, billingDisplay) },
+    );
+  }
 
   return (
     <Tooltip>
       <TooltipTrigger asChild>
         <span className={cn("inline-flex cursor-default items-center font-medium tabular-nums", item.isFreeModel ? "text-muted-foreground" : "text-foreground")}>
           {item.isFreeModel ? labels.freeModelNoBilling : formatUsageCost(item.billedUSD, billingDisplay)}
+          {overage > 0 ? (
+            <span className="ml-1.5 whitespace-nowrap rounded-sm bg-muted px-1 text-[10px] font-normal leading-4 text-muted-foreground">
+              {t("overageBadge", { amount: formatUsageCost(overage, billingDisplay) })}
+            </span>
+          ) : null}
         </span>
       </TooltipTrigger>
       <TooltipContent side="top">

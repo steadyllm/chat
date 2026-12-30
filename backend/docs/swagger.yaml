@@ -1111,6 +1111,9 @@ definitions:
         items:
           $ref: '#/definitions/NativeToolPricingRequest'
         type: array
+      overdraftLimitUSD:
+        minimum: 0
+        type: number
       prepaidAmountUSD:
         minimum: 0
         type: number
@@ -1135,6 +1138,8 @@ definitions:
         items:
           $ref: '#/definitions/NativeToolPricingResponse'
         type: array
+      overdraftLimitUSD:
+        type: number
       paymentProviders:
         items:
           type: string
@@ -1151,6 +1156,7 @@ definitions:
     - mode
     - nativeToolBillingEnabled
     - nativeToolPricing
+    - overdraftLimitUSD
     - paymentProviders
     - prepaidAmountNanousd
     - prepaidAmountUSD
@@ -11660,6 +11666,8 @@ definitions:
         type: integer
       outputTokens:
         type: integer
+      overdraftUSD:
+        type: number
       platformModelName:
         type: string
       pricingSnapshotJSON:
@@ -11672,6 +11680,8 @@ definitions:
         type: string
       serviceTier:
         type: string
+      uncollectedUSD:
+        type: number
       updatedAt:
         type: string
       upstreamModelName:
@@ -11710,12 +11720,14 @@ definitions:
     - isFreeModel
     - latencyMS
     - outputTokens
+    - overdraftUSD
     - platformModelName
     - pricingSnapshotJSON
     - providerProtocol
     - reasoningTokens
     - routedBindingCode
     - serviceTier
+    - uncollectedUSD
     - updatedAt
     - upstreamModelName
     - upstreamName
@@ -11780,6 +11792,61 @@ definitions:
     - reasoningTokens
     - recordCount
     - totalTokens
+    type: object
+  UsageOverageResponse:
+    properties:
+      callCount:
+        type: integer
+      maxUSD:
+        type: number
+      negativeBalanceUSD:
+        type: number
+      negativeBalanceUsers:
+        type: integer
+      overdraftUSD:
+        type: number
+      uncollectedUSD:
+        type: number
+      users:
+        items:
+          $ref: '#/definitions/UsageOverageUserResponse'
+        type: array
+    required:
+    - callCount
+    - maxUSD
+    - negativeBalanceUSD
+    - negativeBalanceUsers
+    - overdraftUSD
+    - uncollectedUSD
+    - users
+    type: object
+  UsageOverageUserResponse:
+    properties:
+      balanceUSD:
+        type: number
+      callCount:
+        type: integer
+      maxUSD:
+        type: number
+      overdraftUSD:
+        type: number
+      uncollectedUSD:
+        type: number
+      userID:
+        type: integer
+      userLabel:
+        type: string
+      username:
+        type: string
+    required:
+    - balanceUSD
+    - callCount
+    - maxUSD
+    - overdraftUSD
+    - uncollectedUSD
+    - userID
+    - userLabel
+    - username
     type: object
   UsageStatisticsMetricsResponse:
     properties:
@@ -11865,6 +11932,8 @@ definitions:
     type: object
   UsageStatisticsResponse:
     properties:
+      overage:
+        $ref: '#/definitions/UsageOverageResponse'
       range:
         properties:
           endDate:
@@ -11895,6 +11964,7 @@ definitions:
           $ref: '#/definitions/UsageStatisticsTrendResponse'
         type: array
     required:
+    - overage
     - range
     - section
     - topModels
@@ -13153,7 +13223,7 @@ paths:
         in: query
         name: platform_model_name
         type: string
-      - description: 计费模式筛选：free/token/call/duration/tiered
+      - description: 计费模式筛选：free/token/call/duration/tiered/overage（有超额）
         in: query
         name: billing_mode
         type: string

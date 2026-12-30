@@ -6,6 +6,11 @@ import (
 )
 
 const (
+	// DefaultOverdraftLimitUSD is how far below 0 a wallet may go when a call costs more than was reserved.
+	DefaultOverdraftLimitUSD = 1.0
+	// MaxOverdraftLimitUSD bounds the configurable limit.
+	MaxOverdraftLimitUSD = 1000.0
+
 	// PricingModeToken 表示按 token 用量计费。
 	PricingModeToken = "token"
 	// PricingModeCall 表示按调用次数计费。
@@ -380,10 +385,14 @@ type UsageLedger struct {
 	BilledNanousd      int64
 	// BalanceChargedNanousd is the part of BilledNanousd paid by the wallet.
 	BalanceChargedNanousd int64
-	BalanceAfterNanousd   *int64
-	PricingSnapshotJSON   string
-	CreatedAt             time.Time
-	UpdatedAt             time.Time
+	// OverdraftNanousd is the part of the charge that took the wallet below 0.
+	OverdraftNanousd int64
+	// UncollectedNanousd is usage beyond the overdraft limit; nobody paid it.
+	UncollectedNanousd  int64
+	BalanceAfterNanousd *int64
+	PricingSnapshotJSON string
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
 }
 
 // UsageServiceItem 表示一次基础服务计费明细。
@@ -521,4 +530,29 @@ type UsageStatistics struct {
 	Trend       []UsageStatisticsTrendPoint
 	TopModels   []UsageStatisticsModelRank
 	TopUsers    []UsageStatisticsUserRank
+	Overage     UsageOverageStatistics
+}
+
+// UsageOverageStatistics summarizes usage beyond quota and balance.
+type UsageOverageStatistics struct {
+	UsageOverageMetrics
+	// Current balances of the whole site, regardless of filters.
+	NegativeBalanceUsers   int64
+	NegativeBalanceNanousd int64
+	Users                  []UsageOverageUser
+}
+
+// UsageOverageMetrics aggregates the overage of a set of calls.
+type UsageOverageMetrics struct {
+	CallCount          int64
+	OverdraftNanousd   int64
+	UncollectedNanousd int64
+	MaxNanousd         int64
+}
+
+// UsageOverageUser is one user's overage together with their current balance.
+type UsageOverageUser struct {
+	UserID uint
+	UsageOverageMetrics
+	BalanceNanousd int64
 }

@@ -78,6 +78,9 @@ export function BillingConfigSection({
     prepaidAmount,
     setPrepaidAmount,
     prepaidAmountChanged,
+    overdraftLimit,
+    setOverdraftLimit,
+    overdraftLimitChanged,
     billingRateChanged,
     stripeWebhookEndpoint,
     savePaymentSettings,
@@ -101,7 +104,7 @@ export function BillingConfigSection({
     () => paymentSettingsChanged(paymentSettings, savedPaymentSettings),
     [paymentSettings, savedPaymentSettings],
   );
-  const billingConfigActions = ((billingMode !== "self" && prepaidAmountChanged) || billingRateChanged) ? (
+  const billingConfigActions = ((billingMode !== "self" && prepaidAmountChanged) || (billingMode === "period" && overdraftLimitChanged) || billingRateChanged) ? (
     <Button
       type="button"
       size="sm"
@@ -216,6 +219,28 @@ export function BillingConfigSection({
                     className="text-right"
                     disabled={loading || saving}
                     onChange={(event) => setPrepaidAmount(event.target.value)}
+                  />
+                </div>
+              </SettingsFieldRow>
+            </SettingsFieldItem>
+          ) : null}
+          {billingMode === "period" ? (
+            <SettingsFieldItem index={4}>
+              <SettingsFieldRow
+                title={t("billingConfig.overdraftLimit")}
+                description={t("billingConfig.overdraftLimitDescription")}
+              >
+                <div className="w-full">
+                  <Input
+                    id="billing.overdraft_limit_usd"
+                    type="number"
+                    min={0}
+                    max={1000}
+                    step="0.1"
+                    value={overdraftLimit}
+                    className="text-right"
+                    disabled={loading || saving}
+                    onChange={(event) => setOverdraftLimit(event.target.value)}
                   />
                 </div>
               </SettingsFieldRow>

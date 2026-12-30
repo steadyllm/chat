@@ -1,12 +1,15 @@
 package schema
 
 import (
+	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	domainchannel "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/domain/channel"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/infra/persistence/models"
+	"gorm.io/driver/postgres"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
@@ -475,5 +478,58 @@ func TestInvalidateUnsignedFileEmbeddingsQueuesOnlyLegacyVectors(t *testing.T) {
 	}
 	if len(statuses) != 2 || statuses[0] != "stale" || statuses[1] != "ready" {
 		t.Fatalf("unexpected embed statuses: %#v", statuses)
+	}
+}
+
+func TestMigrateBackfillsUncollectedUsageOnce(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open("file:uncollected-backfill?mode=memory&cache=shared"), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkUncollectedBackfill(t, db)
+}
+
+func TestMigrateBackfillsUncollectedUsageOnPostgres(t *testing.T) {
+	dsn := strings.TrimSpace(os.Getenv("DEEIX_TEST_DATABASE_DSN"))
+	if dsn == "" {
+		t.Skip("set DEEIX_TEST_DATABASE_DSN to run PostgreSQL migration test")
+	}
+	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkUncollectedBackfill(t, db)
+}
+
+func checkUncollectedBackfill(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	if err := Migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	const userID = 987_654_321
+	defer db.Unscoped().Where("user_id = ?", userID).Delete(&models.UsageLedger{})
+	// The last snapshot is damaged; it must not stop the migration.
+	snapshots := []string{`{"period_capped_nanousd":25000000,"x":1}`, `{"period_capped_nanousd":0}`, `{}`, `{"period_capped_nanousd":7`}
+	for _, snapshot := range snapshots {
+		if err := db.Create(&models.UsageLedger{UserID: userID, PricingSnapshotJSON: snapshot}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Go back to the schema of the previous version.
+	if err := db.Migrator().DropIndex(&models.UsageLedger{}, "idx_billing_usage_ledgers_overage"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("ALTER TABLE billing_usage_ledgers DROP COLUMN uncollected_nanousd").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := Migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	var amounts []int64
+	if err := db.Model(&models.UsageLedger{}).Where("user_id = ?", userID).Order("id").Pluck("uncollected_nanousd", &amounts).Error; err != nil {
+		t.Fatal(err)
+	}
+	if want := []int64{25000000, 0, 0, 0}; !slices.Equal(amounts, want) {
+		t.Fatalf("uncollected amounts = %v, want %v", amounts, want)
 	}
 }

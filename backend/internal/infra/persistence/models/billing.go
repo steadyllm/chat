@@ -256,9 +256,12 @@ type UsageLedger struct {
 	BilledCurrency     string    `gorm:"size:16;not null;default:'USD';comment:计费币种"`
 	BilledNanousd      int64     `gorm:"not null;default:0;comment:账单金额(纳美元)"`
 	// BalanceChargedNanousd 是 BilledNanousd 中由充值余额支付的部分，不占用套餐额度。
-	BalanceChargedNanousd int64  `gorm:"not null;default:0;comment:套餐用量中由充值余额支付的金额(纳美元)"`
-	BalanceAfterNanousd   *int64 `gorm:"comment:调用结算后按量余额(纳美元)"`
-	PricingSnapshotJSON   string `gorm:"type:text;not null;default:'';comment:计费快照JSON"`
+	BalanceChargedNanousd int64 `gorm:"not null;default:0;comment:套餐用量中由充值余额支付的金额(纳美元)"`
+	// OverdraftNanousd 是本次扣费中把余额扣到 0 以下的部分，UncollectedNanousd 是到达负余额下限后仍未收取的部分。
+	OverdraftNanousd    int64  `gorm:"not null;default:0;index:idx_billing_usage_ledgers_overage,where:overdraft_nanousd > 0 OR uncollected_nanousd > 0;comment:记为负余额的超额(纳美元)"`
+	UncollectedNanousd  int64  `gorm:"not null;default:0;comment:未收取的超额(纳美元)"`
+	BalanceAfterNanousd *int64 `gorm:"comment:调用结算后按量余额(纳美元)"`
+	PricingSnapshotJSON string `gorm:"type:text;not null;default:'';comment:计费快照JSON"`
 }
 
 // TableName 指定表名。

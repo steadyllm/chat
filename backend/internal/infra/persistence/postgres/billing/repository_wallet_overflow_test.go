@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -48,8 +49,18 @@ func walletBalance(t *testing.T, repo *Repo, userID uint) int64 {
 	return account.BalanceNanousd
 }
 
-func TestWalletPaysAfterQuotaAndStopsAtZero(t *testing.T) {
+func setOverdraftLimit(t *testing.T, db *gorm.DB, nanousd int64) {
+	t.Helper()
+	value := strconv.FormatFloat(float64(nanousd)/1e9, 'f', -1, 64)
+	setting := models.SystemSetting{Namespace: "billing", Key: "overdraft_limit_usd"}
+	if err := db.Where(&setting).Assign(models.SystemSetting{Value: value}).FirstOrCreate(&setting).Error; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestWalletPaysAfterQuotaAndStopsAtOverdraftLimit(t *testing.T) {
 	db := openBillingSQLiteTestDB(t)
+	setOverdraftLimit(t, db, 100)
 	repo := NewRepo(db)
 	if err := db.Create(&models.BillingAccount{UserID: 3, BalanceNanousd: 500}).Error; err != nil {
 		t.Fatal(err)
@@ -76,23 +87,82 @@ func TestWalletPaysAfterQuotaAndStopsAtZero(t *testing.T) {
 		}
 	}
 
-	// A provider reporting far more than reserved empties the wallet, no further.
+	// A provider reporting far more than reserved takes the wallet to the limit, no further.
 	res, err = repo.ReserveUsageBalance(t.Context(), walletRequest(t, 3, "oversized", 100, 10, domainbilling.QuotaPolicy{}))
 	if err != nil || res.PeriodCreditNanousd != 0 || res.BalanceNanousd != 90 {
 		t.Fatalf("wallet reservation %+v, %v", res, err)
 	}
-	if usage := settleWalletUsage(t, repo, res, 1_000_000); usage.BilledNanousd != 450 || usage.BalanceChargedNanousd != 450 || !strings.Contains(usage.PricingSnapshotJSON, `"period_capped_nanousd":999550`) {
+	if usage := settleWalletUsage(t, repo, res, 1_000_000); usage.BilledNanousd != 550 || usage.BalanceChargedNanousd != 550 || usage.OverdraftNanousd != 100 || usage.UncollectedNanousd != 999450 || !strings.Contains(usage.PricingSnapshotJSON, `"period_capped_nanousd":999450`) {
 		t.Fatalf("oversized settlement %+v", usage)
 	}
-	if got := walletBalance(t, repo, 3); got != 0 {
-		t.Fatalf("balance %d, want 0", got)
+	if got := walletBalance(t, repo, 3); got != -100 {
+		t.Fatalf("balance %d, want -100", got)
 	}
 	if _, err = repo.ReserveUsageBalance(t.Context(), walletRequest(t, 3, "empty", 100, 1, domainbilling.QuotaPolicy{})); !errors.Is(err, repository.ErrQuotaExceeded) {
 		t.Fatalf("both exhausted: %v", err)
 	}
 	var entries []models.BalanceTransaction
-	if err = db.Where("user_id = ?", 3).Order("id").Find(&entries).Error; err != nil || len(entries) != 2 || entries[0].AmountNanousd != -50 || entries[1].AmountNanousd != -450 || entries[1].BalanceAfterNanousd != 0 {
+	if err = db.Where("user_id = ?", 3).Order("id").Find(&entries).Error; err != nil || len(entries) != 2 || entries[0].AmountNanousd != -50 || entries[1].AmountNanousd != -550 || entries[1].BalanceAfterNanousd != -100 {
 		t.Fatalf("wallet entries %+v, %v", entries, err)
+	}
+}
+
+// The default limit applies without any setting, and one small overage is
+// recorded as debt that the next top-up repays.
+func TestSmallOverageBecomesNegativeBalance(t *testing.T) {
+	db := openBillingSQLiteTestDB(t)
+	repo := NewRepo(db)
+	const cent = int64(10_000_000)
+	if err := db.Create(&models.BillingAccount{UserID: 8, BalanceNanousd: 3 * cent}).Error; err != nil {
+		t.Fatal(err)
+	}
+	res, err := repo.ReserveUsageBalance(t.Context(), walletRequest(t, 8, "small", 0, cent, domainbilling.QuotaPolicy{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	usage := settleWalletUsage(t, repo, res, 5*cent)
+	if usage.BilledNanousd != 5*cent || usage.OverdraftNanousd != 2*cent || usage.UncollectedNanousd != 0 || walletBalance(t, repo, 8) != -2*cent {
+		t.Fatalf("settlement %+v", usage)
+	}
+	if _, err = repo.ReserveUsageBalance(t.Context(), walletRequest(t, 8, "in-debt", 0, 1, domainbilling.QuotaPolicy{})); !errors.Is(err, repository.ErrQuotaExceeded) {
+		t.Fatalf("a wallet in debt must not fund new calls: %v", err)
+	}
+	stats, err := repo.GetUsageStatistics(t.Context(), repository.UsageStatisticsFilter{
+		StartDate: time.Now().AddDate(0, 0, -1), EndDateExclusive: time.Now().AddDate(0, 0, 1), Granularity: "day",
+	})
+	overage := stats.Overage
+	if err != nil || overage.CallCount != 1 || overage.OverdraftNanousd != 2*cent || overage.MaxNanousd != 2*cent || overage.UncollectedNanousd != 0 ||
+		overage.NegativeBalanceUsers != 1 || overage.NegativeBalanceNanousd != 2*cent ||
+		len(overage.Users) != 1 || overage.Users[0].UserID != 8 || overage.Users[0].OverdraftNanousd != 2*cent || overage.Users[0].BalanceNanousd != -2*cent {
+		t.Fatalf("overage statistics %+v, %v", overage, err)
+	}
+	logs, total, err := repo.ListUsageLogs(t.Context(), repository.UsageLogListFilter{BillingMode: "overage"}, 0, 10)
+	if err != nil || total != 1 || logs[0].OverdraftNanousd != 2*cent {
+		t.Fatalf("overage logs %+v, %d, %v", logs, total, err)
+	}
+}
+
+// An overage must not spend balance that another running call has reserved.
+func TestOverdraftLeavesOtherReservationsCollectable(t *testing.T) {
+	db := openBillingSQLiteTestDB(t)
+	setOverdraftLimit(t, db, 10)
+	repo := NewRepo(db)
+	if err := db.Create(&models.BillingAccount{UserID: 9, BalanceNanousd: 500}).Error; err != nil {
+		t.Fatal(err)
+	}
+	first, err := repo.ReserveUsageBalance(t.Context(), walletRequest(t, 9, "first", 0, 1, domainbilling.QuotaPolicy{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := repo.ReserveUsageBalance(t.Context(), walletRequest(t, 9, "second", 0, 1, domainbilling.QuotaPolicy{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if usage := settleWalletUsage(t, repo, first, 9000); usage.BilledNanousd != 510-second.BalanceNanousd {
+		t.Fatalf("first settlement %+v", usage)
+	}
+	if usage := settleWalletUsage(t, repo, second, second.BalanceNanousd); usage.UncollectedNanousd != 0 || walletBalance(t, repo, 9) != -10 {
+		t.Fatalf("second settlement %+v", usage)
 	}
 }
 
@@ -145,8 +215,9 @@ func TestRaiseReservationBorrowsOnlyFreeWalletBalance(t *testing.T) {
 	}
 }
 
-func TestNegativeWalletCannotFundPeriodUsage(t *testing.T) {
+func TestWalletBelowOverdraftLimitIsNotChargedFurther(t *testing.T) {
 	db := openBillingSQLiteTestDB(t)
+	setOverdraftLimit(t, db, 100)
 	repo := NewRepo(db)
 	if err := db.Create(&models.BillingAccount{UserID: 6, BalanceNanousd: -500}).Error; err != nil {
 		t.Fatal(err)
@@ -178,7 +249,7 @@ func TestFreeAccountWithWalletGetsPaidConcurrency(t *testing.T) {
 
 // Every admitted call reports far more than its hold at the same moment. This
 // is how balances went negative before, so it must run on real row locks.
-func TestWalletOverflowNeverNegativeOnPostgres(t *testing.T) {
+func TestWalletOverflowStopsAtLimitOnPostgres(t *testing.T) {
 	dsn := strings.TrimSpace(os.Getenv("DEEIX_TEST_DATABASE_DSN"))
 	if dsn == "" {
 		t.Skip("set DEEIX_TEST_DATABASE_DSN to run PostgreSQL wallet integration test")
@@ -193,11 +264,12 @@ func TestWalletOverflowNeverNegativeOnPostgres(t *testing.T) {
 	}
 	sqlDB.SetMaxOpenConns(8)
 	defer sqlDB.Close()
-	if err = db.AutoMigrate(&models.BillingAccount{}, &models.UsageLedger{}, &models.BalanceTransaction{}, &models.UsageReservation{}); err != nil {
+	if err = db.AutoMigrate(&models.BillingAccount{}, &models.UsageLedger{}, &models.BalanceTransaction{}, &models.UsageReservation{}, &models.SystemSetting{}); err != nil {
 		t.Fatal(err)
 	}
+	setOverdraftLimit(t, db, 700)
 	repo := NewRepo(db)
-	const credit, wallet = 1_000, 5_000
+	const credit, wallet, limit = 1_000, 5_000, 700
 	for round := range 10 {
 		id := uint(time.Now().UnixNano()%1_000_000_000) + 1
 		if err = db.Create(&models.BillingAccount{UserID: id, BalanceNanousd: wallet}).Error; err != nil {
@@ -223,8 +295,8 @@ func TestWalletOverflowNeverNegativeOnPostgres(t *testing.T) {
 						t.Error(settleErr)
 						return
 					}
-					if usage.BalanceAfterNanousd == nil || *usage.BalanceAfterNanousd < 0 {
-						t.Errorf("negative balance: %+v", usage)
+					if usage.BalanceAfterNanousd == nil || *usage.BalanceAfterNanousd < -limit {
+						t.Errorf("balance below the limit: %+v", usage)
 					}
 				}
 			})
@@ -236,7 +308,7 @@ func TestWalletOverflowNeverNegativeOnPostgres(t *testing.T) {
 		}
 		left := walletBalance(t, repo, id)
 		used, sumErr := repo.SumBillableNanousd(t.Context(), id, *base.PeriodStartAt, *base.PeriodEndAt)
-		if sumErr != nil || left != 0 || charged != wallet || used != 600 {
+		if sumErr != nil || left != -limit || charged != wallet+limit || used != 600 {
 			t.Fatalf("round %d: balance %d, charged %d, credit %d, %v", round, left, charged, used, sumErr)
 		}
 		for _, table := range []any{&models.UsageReservation{}, &models.UsageLedger{}, &models.BalanceTransaction{}, &models.BillingAccount{}} {

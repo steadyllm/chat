@@ -16,6 +16,8 @@
     "modeDescription": "Self-use records usage only. Subscription billing limits usage by plan credits. Usage billing calculates cost from model pricing.",
     "prepaidAmount": "Per-request reservation",
     "prepaidAmountDescription": "Risk budget reserved before each paid call; final billing still uses actual usage. Set to 0 to distribute the available budget across up to 5 concurrent paid calls.",
+    "overdraftLimit": "Negative balance limit (USD)",
+    "overdraftLimitDescription": "When a call costs more than was reserved, the difference is taken from the top-up balance, which may go this far below 0 per user. The next top-up repays it. Anything beyond is not collected and is listed in usage statistics. Set 0 to never go negative.",
     "displayCurrency": "Display currency",
     "displayCurrencyDescription": "Controls user-facing cost display globally. Accounting, deductions, and API fields remain recorded in USD / nanousd.",
     "usdToCnyRate": "USD -> CNY rate",
@@ -75,7 +77,7 @@
       "hourMode": "Hourly window mode",
       "rollingHours": "Rolling hours",
       "firstUse": "Start on first use",
-      "monthlyHard": "When any limit is reached, usage is paid from the user's top-up balance, which never goes below 0. Billable requests stop when the balance runs out too."
+      "monthlyHard": "When any limit is reached, usage is paid from the user's top-up balance. Billable requests stop when the balance runs out too. Cost beyond the balance becomes a negative balance, down to the limit in the billing settings above."
     },
     "periodCredit": "Monthly limit (USD)",
     "permissionGroup": "Permission group",
@@ -329,6 +331,8 @@
     "billingModeFailed": "Failed to update billing mode",
     "prepaidInvalid": "Invalid reservation amount",
     "prepaidInvalidDescription": "Enter a USD amount greater than or equal to 0.",
+    "overdraftLimitInvalid": "Invalid negative balance limit",
+    "overdraftLimitInvalidDescription": "Enter an amount between 0 and 1000 USD.",
     "usdToCnyRateInvalid": "Invalid exchange rate",
     "usdToCnyRateInvalidDescription": "Enter a USD to CNY rate greater than 0.",
     "billingConfigSaved": "Billing configuration saved",

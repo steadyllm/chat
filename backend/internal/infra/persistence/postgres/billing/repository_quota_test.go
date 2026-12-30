@@ -120,6 +120,7 @@ func TestFreeQuotaCapsReportedCostWithoutWallet(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
 			db := openBillingSQLiteTestDB(t)
+			setOverdraftLimit(t, db, 0)
 			repo := NewRepo(db)
 			now := time.Now().Truncate(time.Microsecond)
 			start, end := now.Add(-time.Hour), now.Add(time.Hour)
@@ -187,6 +188,7 @@ func TestFreeQuotaCapsReportedCostWithoutWallet(t *testing.T) {
 
 func TestPeriodZeroCreditAndUnreservedSettlement(t *testing.T) {
 	db := openBillingSQLiteTestDB(t)
+	setOverdraftLimit(t, db, 0)
 	repo := NewRepo(db)
 	ctx := t.Context()
 	now := time.Now().UTC().Truncate(time.Microsecond)
@@ -218,6 +220,7 @@ func TestPeriodZeroCreditAndUnreservedSettlement(t *testing.T) {
 
 func TestPaidLateSettlementRespectsIntermediateRollingPeak(t *testing.T) {
 	db := openBillingSQLiteTestDB(t)
+	setOverdraftLimit(t, db, 0)
 	repo := NewRepo(db)
 	ctx := t.Context()
 	now := time.Now().Truncate(time.Microsecond)
