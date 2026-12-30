@@ -214,7 +214,7 @@ func (s *Service) ensureUsageBudgetCoversEstimate(
 		authorization.PeriodOutputLimit = 0
 	}
 	if strictGeneration && outputRate > 0 {
-		remaining := authorization.Reservation.PeriodCreditNanousd - total
+		remaining := authorization.Reservation.HeldNanousd() - total
 		caps := domainchannel.ResolveModelCapsFromCapabilitiesWithFallback(route.UpstreamModel, route.ModelCapabilitiesJSON, 0)
 		if err := capPeriodCompletion(estimate.generation, remaining, outputRate, int64(caps.MaxOutputTokens)); err != nil {
 			return err

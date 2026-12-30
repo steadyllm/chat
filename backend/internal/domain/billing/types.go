@@ -304,6 +304,11 @@ type UsageBalanceReservation struct {
 	UpdatedAt           time.Time
 }
 
+// HeldNanousd is the whole budget held: subscription credit plus wallet.
+func (r *UsageBalanceReservation) HeldNanousd() int64 {
+	return r.PeriodCreditNanousd + r.BalanceNanousd
+}
+
 // UsageAuthorization 表示一次上游调用在请求开始时确定的计费策略与可选预算预留。
 // RefNo 是本次调用的幂等编号：有预留时与预留编号一致，无预留（self 模式、免费模型）时
 // 仍作为账本的运行级幂等键，保证结算重试不会重复入账。
@@ -349,34 +354,36 @@ type UsageLedger struct {
 	ID     uint
 	UserID uint
 	// RefNo 是运行级幂等键（与计费授权编号一致），同一用户下非空值唯一；为空的账本不参与幂等。
-	RefNo               string
-	ConversationID      uint
-	ProviderProtocol    string
-	UpstreamName        string
-	PlatformModelName   string
-	RoutedBindingCode   string
-	UpstreamModelName   string
-	IsFreeModel         bool
-	BillingAt           time.Time
-	UsageDate           time.Time
-	InputTokens         int64
-	CacheReadTokens     int64
-	CacheWriteTokens    int64
-	CacheWrite5mTokens  int64
-	CacheWrite1hTokens  int64
-	OutputTokens        int64
-	ReasoningTokens     int64
-	CallCount           int64
-	DurationSeconds     int64
-	LatencyMS           int64
-	UsageSpeed          string
-	ServiceTier         string
-	BilledCurrency      string
-	BilledNanousd       int64
-	BalanceAfterNanousd *int64
-	PricingSnapshotJSON string
-	CreatedAt           time.Time
-	UpdatedAt           time.Time
+	RefNo              string
+	ConversationID     uint
+	ProviderProtocol   string
+	UpstreamName       string
+	PlatformModelName  string
+	RoutedBindingCode  string
+	UpstreamModelName  string
+	IsFreeModel        bool
+	BillingAt          time.Time
+	UsageDate          time.Time
+	InputTokens        int64
+	CacheReadTokens    int64
+	CacheWriteTokens   int64
+	CacheWrite5mTokens int64
+	CacheWrite1hTokens int64
+	OutputTokens       int64
+	ReasoningTokens    int64
+	CallCount          int64
+	DurationSeconds    int64
+	LatencyMS          int64
+	UsageSpeed         string
+	ServiceTier        string
+	BilledCurrency     string
+	BilledNanousd      int64
+	// BalanceChargedNanousd is the part of BilledNanousd paid by the wallet.
+	BalanceChargedNanousd int64
+	BalanceAfterNanousd   *int64
+	PricingSnapshotJSON   string
+	CreatedAt             time.Time
+	UpdatedAt             time.Time
 }
 
 // UsageServiceItem 表示一次基础服务计费明细。

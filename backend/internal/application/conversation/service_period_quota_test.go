@@ -17,8 +17,8 @@ import (
 
 type periodPricingRepo struct{ repository.BillingRepository }
 
-func (periodPricingRepo) RaiseUsageBalanceReservation(context.Context, uint, string, int64, int64) (int64, error) {
-	return 0, repository.ErrQuotaExceeded
+func (periodPricingRepo) RaiseUsageBalanceReservation(context.Context, uint, string, int64, int64) (int64, int64, error) {
+	return 0, 0, repository.ErrQuotaExceeded
 }
 
 func (periodPricingRepo) GetModelPricing(context.Context, string) (*domainbilling.ModelPricing, error) {

@@ -230,33 +230,35 @@ func (ModelPricing) TableName() string {
 // UsageLedger 记录每日消费与Token使用量，保留计费快照用于审计追溯。
 type UsageLedger struct {
 	BaseModel
-	UserID              uint      `gorm:"not null;index:idx_billing_usage_ledgers_user_id;index:idx_billing_usage_ledgers_user_date,priority:1;index:idx_billing_usage_ledgers_user_billing_at,priority:1;uniqueIndex:idx_billing_usage_ledgers_user_ref_no,priority:1;comment:用户ID"`
-	RefNo               string    `gorm:"size:128;not null;default:'';uniqueIndex:idx_billing_usage_ledgers_user_ref_no,priority:2,where:ref_no <> '';comment:运行级幂等编号(与计费授权编号一致)"`
-	ConversationID      uint      `gorm:"not null;index:idx_billing_usage_ledgers_conversation_id;comment:会话ID"`
-	ProviderProtocol    string    `gorm:"size:64;not null;default:'';index:idx_billing_usage_ledgers_provider_protocol;comment:协议适配器快照"`
-	UpstreamName        string    `gorm:"size:128;not null;default:'';comment:上游名称"`
-	PlatformModelName   string    `gorm:"size:128;not null;default:'';index:idx_billing_usage_ledgers_platform_model_name;comment:平台模型名"`
-	RoutedBindingCode   string    `gorm:"size:64;not null;default:'';index:idx_billing_usage_ledgers_routed_binding_code;comment:实际路由上游模型绑定编码"`
-	UpstreamModelName   string    `gorm:"size:256;not null;default:'';comment:上游真实模型名"`
-	IsFreeModel         bool      `gorm:"not null;default:false;index:idx_billing_usage_ledgers_is_free_model;comment:是否免费模型用量"`
-	BillingAt           time.Time `gorm:"index:idx_billing_usage_ledgers_billing_at;index:idx_billing_usage_ledgers_user_billing_at,priority:2;comment:计费归属时间"`
-	UsageDate           time.Time `gorm:"type:date;not null;index:idx_billing_usage_ledgers_usage_date;index:idx_billing_usage_ledgers_user_date,priority:2;comment:消费日期"`
-	InputTokens         int64     `gorm:"not null;default:0;comment:输入Token"`
-	CacheReadTokens     int64     `gorm:"not null;default:0;comment:缓存读取Token"`
-	CacheWriteTokens    int64     `gorm:"not null;default:0;comment:缓存写入Token"`
-	CacheWrite5mTokens  int64     `gorm:"column:cache_write_5m_tokens;not null;default:0;comment:5分钟缓存写入Token"`
-	CacheWrite1hTokens  int64     `gorm:"column:cache_write_1h_tokens;not null;default:0;comment:1小时缓存写入Token"`
-	OutputTokens        int64     `gorm:"not null;default:0;comment:输出Token"`
-	ReasoningTokens     int64     `gorm:"not null;default:0;comment:推理Token"`
-	CallCount           int64     `gorm:"not null;default:0;comment:调用次数"`
-	DurationSeconds     int64     `gorm:"not null;default:0;comment:计费时长秒数"`
-	LatencyMS           int64     `gorm:"not null;default:0;comment:调用耗时毫秒"`
-	UsageSpeed          string    `gorm:"size:32;not null;default:'';comment:计费速度档位"`
-	ServiceTier         string    `gorm:"size:32;not null;default:'';comment:计费服务等级"`
-	BilledCurrency      string    `gorm:"size:16;not null;default:'USD';comment:计费币种"`
-	BilledNanousd       int64     `gorm:"not null;default:0;comment:账单金额(纳美元)"`
-	BalanceAfterNanousd *int64    `gorm:"comment:调用结算后按量余额(纳美元)"`
-	PricingSnapshotJSON string    `gorm:"type:text;not null;default:'';comment:计费快照JSON"`
+	UserID             uint      `gorm:"not null;index:idx_billing_usage_ledgers_user_id;index:idx_billing_usage_ledgers_user_date,priority:1;index:idx_billing_usage_ledgers_user_billing_at,priority:1;uniqueIndex:idx_billing_usage_ledgers_user_ref_no,priority:1;comment:用户ID"`
+	RefNo              string    `gorm:"size:128;not null;default:'';uniqueIndex:idx_billing_usage_ledgers_user_ref_no,priority:2,where:ref_no <> '';comment:运行级幂等编号(与计费授权编号一致)"`
+	ConversationID     uint      `gorm:"not null;index:idx_billing_usage_ledgers_conversation_id;comment:会话ID"`
+	ProviderProtocol   string    `gorm:"size:64;not null;default:'';index:idx_billing_usage_ledgers_provider_protocol;comment:协议适配器快照"`
+	UpstreamName       string    `gorm:"size:128;not null;default:'';comment:上游名称"`
+	PlatformModelName  string    `gorm:"size:128;not null;default:'';index:idx_billing_usage_ledgers_platform_model_name;comment:平台模型名"`
+	RoutedBindingCode  string    `gorm:"size:64;not null;default:'';index:idx_billing_usage_ledgers_routed_binding_code;comment:实际路由上游模型绑定编码"`
+	UpstreamModelName  string    `gorm:"size:256;not null;default:'';comment:上游真实模型名"`
+	IsFreeModel        bool      `gorm:"not null;default:false;index:idx_billing_usage_ledgers_is_free_model;comment:是否免费模型用量"`
+	BillingAt          time.Time `gorm:"index:idx_billing_usage_ledgers_billing_at;index:idx_billing_usage_ledgers_user_billing_at,priority:2;comment:计费归属时间"`
+	UsageDate          time.Time `gorm:"type:date;not null;index:idx_billing_usage_ledgers_usage_date;index:idx_billing_usage_ledgers_user_date,priority:2;comment:消费日期"`
+	InputTokens        int64     `gorm:"not null;default:0;comment:输入Token"`
+	CacheReadTokens    int64     `gorm:"not null;default:0;comment:缓存读取Token"`
+	CacheWriteTokens   int64     `gorm:"not null;default:0;comment:缓存写入Token"`
+	CacheWrite5mTokens int64     `gorm:"column:cache_write_5m_tokens;not null;default:0;comment:5分钟缓存写入Token"`
+	CacheWrite1hTokens int64     `gorm:"column:cache_write_1h_tokens;not null;default:0;comment:1小时缓存写入Token"`
+	OutputTokens       int64     `gorm:"not null;default:0;comment:输出Token"`
+	ReasoningTokens    int64     `gorm:"not null;default:0;comment:推理Token"`
+	CallCount          int64     `gorm:"not null;default:0;comment:调用次数"`
+	DurationSeconds    int64     `gorm:"not null;default:0;comment:计费时长秒数"`
+	LatencyMS          int64     `gorm:"not null;default:0;comment:调用耗时毫秒"`
+	UsageSpeed         string    `gorm:"size:32;not null;default:'';comment:计费速度档位"`
+	ServiceTier        string    `gorm:"size:32;not null;default:'';comment:计费服务等级"`
+	BilledCurrency     string    `gorm:"size:16;not null;default:'USD';comment:计费币种"`
+	BilledNanousd      int64     `gorm:"not null;default:0;comment:账单金额(纳美元)"`
+	// BalanceChargedNanousd 是 BilledNanousd 中由充值余额支付的部分，不占用套餐额度。
+	BalanceChargedNanousd int64  `gorm:"not null;default:0;comment:套餐用量中由充值余额支付的金额(纳美元)"`
+	BalanceAfterNanousd   *int64 `gorm:"comment:调用结算后按量余额(纳美元)"`
+	PricingSnapshotJSON   string `gorm:"type:text;not null;default:'';comment:计费快照JSON"`
 }
 
 // TableName 指定表名。

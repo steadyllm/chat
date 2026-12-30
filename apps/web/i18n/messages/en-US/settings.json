@@ -511,7 +511,7 @@
       "nextRestore": "Next credit recovery: {time}",
       "reset": "Resets: {time}",
       "noReset": "No definite recovery time yet",
-      "monthlyHard": "Billable requests pause until all applicable limits have available credit. Subscription usage never draws from your wallet."
+      "monthlyHard": "When a monthly, weekly or hourly limit runs out, usage is paid from your top-up balance, which never goes below 0. When both run out, billable requests pause until the limit recovers or you top up."
     },
     "periodUsage": {
       "title": "Plan usage",
@@ -625,7 +625,8 @@
       "total": "Total",
       "subtotal": "Subtotal",
       "beforeCap": "Usage before limit",
-      "quotaReduction": "Not charged above limit",
+      "quotaReduction": "Not charged beyond quota and balance",
+      "paidFromBalance": "Paid from balance",
       "freeModelNoBilling": "free model, not billed",
       "perCall": "Per call",
       "perSecond": "Per second",
@@ -726,7 +727,7 @@
       "dialogTitle": "Choose a plan",
       "dialogDescription": "Paid through {store}. Subscriptions renew automatically each period and can be canceled anytime in {store}.",
       "topUpDialogTitle": "Top up balance",
-      "topUpDialogDescription": "Pay through {store} to add credit for pay-as-you-go usage.",
+      "topUpDialogDescription": "Pay through {store} to add credit for pay-as-you-go usage. It also covers usage after your plan limits run out.",
       "storeName": {
         "apple": "App Store",
         "google": "Google Play"

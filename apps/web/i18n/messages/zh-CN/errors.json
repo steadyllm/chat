@@ -95,7 +95,7 @@
   "billing": {
     "insufficientBalance": "余额不足。",
     "insufficientFunds": "余额不足。",
-    "periodCreditExceeded": "订阅用量额度不足，请在订阅页面查看剩余额度和恢复时间。",
+    "periodCreditExceeded": "套餐额度和充值余额都不足以完成本次请求。可以充值后继续，或在订阅页面查看额度恢复时间。",
     "concurrencyLimitExceeded": "最多同时运行 5 个付费请求。",
     "reservationConflict": "该请求已提交，请勿重复发送。",
     "invalidPlan": "计费套餐无效。",
@@ -132,7 +132,7 @@
     "invalidSubscriptionExpiry": "订阅到期时间无效。",
     "invalidSubscriptionTier": "订阅等级无效。",
     "paymentRequired": "需要先完成支付。",
-    "periodCreditExceeded": "周期额度已用尽。",
+    "periodCreditExceeded": "套餐额度和充值余额都不足以完成本次请求。可以充值后继续，或在订阅页面查看额度恢复时间。",
     "pricingRequired": "需要先配置模型定价。",
     "subscriptionExpiryRequired": "需要设置订阅到期时间。"
   },

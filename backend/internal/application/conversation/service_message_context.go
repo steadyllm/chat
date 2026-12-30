@@ -205,6 +205,10 @@ func messageErrorSummary(err error) string {
 	}
 	var upstreamErr *llm.UpstreamError
 	if errors.As(err, &upstreamErr) {
+		// The answer was cut off by the plan quota and balance, not by a broken upstream response.
+		if isQuotaStop(err) {
+			return "套餐额度和充值余额已用完，回答在此停止"
+		}
 		return upstreamErrorSummary(upstreamErr)
 	}
 	if errors.Is(err, ErrUpstreamRequestFailed) {
@@ -227,7 +231,7 @@ func messageErrorDebug(err error) *llm.UpstreamDebugSnapshot {
 		return nil
 	}
 	var upstreamErr *llm.UpstreamError
-	if errors.As(err, &upstreamErr) {
+	if errors.As(err, &upstreamErr) && !isQuotaStop(err) {
 		return sanitizeUpstreamDebugSnapshot(upstreamErr.Debug)
 	}
 	return nil

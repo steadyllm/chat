@@ -12,13 +12,13 @@ import (
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/repository"
 )
 
-func TestMultiWindowQuotaReservationAndWallet(t *testing.T) {
+func TestMultiWindowQuotaReservation(t *testing.T) {
 	db := openBillingSQLiteTestDB(t)
 	r := NewRepo(db)
 	ctx := context.Background()
 	now := time.Now()
 	start, end := now.Add(-24*time.Hour), now.Add(24*time.Hour)
-	if err := db.Create(&models.BillingAccount{UserID: 1, BalanceNanousd: 10000}).Error; err != nil {
+	if err := db.Create(&models.BillingAccount{UserID: 1, BalanceNanousd: 0}).Error; err != nil {
 		t.Fatal(err)
 	}
 	policy := domainbilling.QuotaPolicy{WeeklyLimitNanousd: 500, HourlyLimitNanousd: 100, WindowHours: 5, WeeklyWindowMode: "rolling", HourlyWindowMode: "rolling"}
@@ -34,19 +34,19 @@ func TestMultiWindowQuotaReservationAndWallet(t *testing.T) {
 	request.RefNo = "two"
 	request.RequestedNanousd = 41
 	if _, err := r.ReserveUsageBalance(ctx, request); !errors.Is(err, repository.ErrQuotaExceeded) {
-		t.Fatalf("expected quota rejection despite wallet, got %v", err)
+		t.Fatalf("expected quota rejection, got %v", err)
 	}
 	request.RequestedNanousd = 40
 	if _, err := r.ReserveUsageBalance(ctx, request); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.RaiseUsageBalanceReservation(ctx, 1, "one", 61, 61); !errors.Is(err, repository.ErrQuotaExceeded) {
+	if _, _, err := r.RaiseUsageBalanceReservation(ctx, 1, "one", 61, 61); !errors.Is(err, repository.ErrQuotaExceeded) {
 		t.Fatalf("expected raise rejection, got %v", err)
 	}
 	if err := r.ReleaseUsageBalanceReservation(ctx, 1, "two"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.RaiseUsageBalanceReservation(ctx, 1, "one", 80, 80); err != nil {
+	if _, _, err := r.RaiseUsageBalanceReservation(ctx, 1, "one", 80, 80); err != nil {
 		t.Fatal(err)
 	}
 	ledger := &domainbilling.UsageLedger{UserID: 1, RefNo: "one", BillingAt: now, UsageDate: now, BilledNanousd: 70}
@@ -108,42 +108,7 @@ func TestFirstUseQuotaPersistsAnchor(t *testing.T) {
 	}
 }
 
-func TestHardMonthlyQuotaDoesNotChargeWallet(t *testing.T) {
-	db := openBillingSQLiteTestDB(t)
-	r := NewRepo(db)
-	ctx := context.Background()
-	now := time.Now()
-	start, end := now.Add(-time.Hour), now.Add(time.Hour)
-	if err := db.Create(&models.BillingAccount{UserID: 3, BalanceNanousd: 500}).Error; err != nil {
-		t.Fatal(err)
-	}
-	raw, _ := (domainbilling.QuotaPolicy{MonthlyHardLimit: true}).Encode()
-	request := domainbilling.UsageBalanceReservationRequest{UserID: 3, RefNo: "month", Mode: "period", RequestedNanousd: 101, PeriodStartAt: &start, PeriodEndAt: &end, PeriodCreditNanousd: 100, QuotaPolicyJSON: raw}
-	if _, err := r.ReserveUsageBalance(ctx, request); !errors.Is(err, repository.ErrQuotaExceeded) {
-		t.Fatalf("expected month rejection: %v", err)
-	}
-	request.RequestedNanousd = 100
-	res, err := r.ReserveUsageBalance(ctx, request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Simulate provider usage higher than its estimate: audit all of it, but never silently charge wallet.
-	ledger := &domainbilling.UsageLedger{UserID: 3, RefNo: "month", BillingAt: now, UsageDate: now, BilledNanousd: 120}
-	if err := r.SettlePeriodUsage(ctx, ledger, start, end, 100, res, domainbilling.QuotaPolicy{}); err != nil {
-		t.Fatal(err)
-	}
-	account, err := r.GetOrCreateBillingAccount(ctx, 3)
-	if err != nil || account.BalanceNanousd != 500 {
-		t.Fatalf("wallet charged: %#v %v", account, err)
-	}
-	request.RefNo = "later"
-	request.RequestedNanousd = 1
-	if _, err := r.ReserveUsageBalance(ctx, request); !errors.Is(err, repository.ErrQuotaExceeded) {
-		t.Fatalf("expected exhaustion: %v", err)
-	}
-}
-
-func TestFreeQuotaCapsReportedCostAndPreservesWallet(t *testing.T) {
+func TestFreeQuotaCapsReportedCostWithoutWallet(t *testing.T) {
 	for _, tc := range []struct {
 		name             string
 		week, hour, want int64
@@ -158,7 +123,7 @@ func TestFreeQuotaCapsReportedCostAndPreservesWallet(t *testing.T) {
 			repo := NewRepo(db)
 			now := time.Now().Truncate(time.Microsecond)
 			start, end := now.Add(-time.Hour), now.Add(time.Hour)
-			const wallet = 3_000_000_000
+			const wallet = 0
 			if err := db.Create(&models.BillingAccount{UserID: 99, BalanceNanousd: wallet}).Error; err != nil {
 				t.Fatal(err)
 			}
@@ -180,7 +145,7 @@ func TestFreeQuotaCapsReportedCostAndPreservesWallet(t *testing.T) {
 			if _, err = repo.ReserveUsageBalance(ctx, request); !errors.Is(err, repository.ErrUsageReservationLimitExceeded) {
 				t.Fatalf("second in flight: %v", err)
 			}
-			if _, err = repo.RaiseUsageBalanceReservation(ctx, 99, "first", tc.want+1, tc.want+1); !errors.Is(err, repository.ErrQuotaExceeded) {
+			if _, _, err = repo.RaiseUsageBalanceReservation(ctx, 99, "first", tc.want+1, tc.want+1); !errors.Is(err, repository.ErrQuotaExceeded) {
 				t.Fatalf("raise: %v", err)
 			}
 			const original = 6_416_056_800
@@ -226,7 +191,7 @@ func TestPeriodZeroCreditAndUnreservedSettlement(t *testing.T) {
 	ctx := t.Context()
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	start, end := now.Add(-time.Hour), now.Add(time.Hour)
-	if err := db.Create(&models.BillingAccount{UserID: 2, BalanceNanousd: 500}).Error; err != nil {
+	if err := db.Create(&models.BillingAccount{UserID: 2}).Error; err != nil {
 		t.Fatal(err)
 	}
 	policy := domainbilling.QuotaPolicy{HourlyLimitNanousd: 100, HourlyWindowMode: "first_use"}
@@ -242,7 +207,7 @@ func TestPeriodZeroCreditAndUnreservedSettlement(t *testing.T) {
 	if err = repo.SettlePeriodUsage(ctx, usage, start, end, 1000, nil, policy); err != nil {
 		t.Fatal(err)
 	}
-	if usage.BilledNanousd != 100 || usage.BalanceAfterNanousd == nil || *usage.BalanceAfterNanousd != 500 {
+	if usage.BilledNanousd != 100 || usage.BalanceAfterNanousd == nil || *usage.BalanceAfterNanousd != 0 {
 		t.Fatalf("unexpected unreserved charge: %+v", usage)
 	}
 	req.PeriodCreditNanousd = 1000
@@ -278,7 +243,7 @@ func TestPaidLateSettlementRespectsIntermediateRollingPeak(t *testing.T) {
 	if err := db.Create(&row).Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := repo.RaiseUsageBalanceReservation(ctx, 2, row.RefNo, 16, 16); !errors.Is(err, repository.ErrQuotaExceeded) {
+	if _, _, err := repo.RaiseUsageBalanceReservation(ctx, 2, row.RefNo, 16, 16); !errors.Is(err, repository.ErrQuotaExceeded) {
 		t.Fatalf("raise toward credit released after admission: %v", err)
 	}
 	res := toDomainUsageReservation(row)

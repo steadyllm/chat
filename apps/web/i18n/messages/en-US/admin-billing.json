@@ -75,7 +75,7 @@
       "hourMode": "Hourly window mode",
       "rollingHours": "Rolling hours",
       "firstUse": "Start on first use",
-      "monthlyHard": "Billable requests stop when any limit is reached. Subscription usage never draws from the wallet."
+      "monthlyHard": "When any limit is reached, usage is paid from the user's top-up balance, which never goes below 0. Billable requests stop when the balance runs out too."
     },
     "periodCredit": "Monthly limit (USD)",
     "permissionGroup": "Permission group",

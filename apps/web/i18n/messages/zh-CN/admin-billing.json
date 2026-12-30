@@ -76,7 +76,7 @@
       "hourMode": "小时窗口模式",
       "rollingHours": "滚动 X 小时",
       "firstUse": "首次使用开始计时",
-      "monthlyHard": "任一额度用尽后暂停收费请求。订阅用量不会扣除钱包余额。"
+      "monthlyHard": "任一额度用尽后，自动从用户的充值余额扣费，余额最低扣到 0。余额也用完时暂停收费请求。"
     },
     "permissionGroup": "权限组",
     "permissionGroupDescription": "订阅此套餐的用户自动获得该权限组的模型访问权限。",
