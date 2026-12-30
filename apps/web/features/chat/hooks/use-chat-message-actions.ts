@@ -4,13 +4,14 @@ import { useTranslations } from "next-intl";
 import * as React from "react";
 import { toast } from "sonner";
 import {
-  buildCompareTurns,
-  type ChatCompareTurn,
-  currentCompareVersion,
-  isSummarizableAnswer,
+  type ChatPaneBoard,
+  type ChatPaneFirstAnswers,
   MIN_SUMMARY_ANSWERS,
+  paneOfMessage,
+  paneSiblings,
+  summarizablePaneAnswers,
 } from "@/features/chat/model/chat-compare";
-import { buildChildrenIndex, toBranchKey } from "@/features/chat/model/chat-thread";
+import { toBranchKey } from "@/features/chat/model/chat-thread";
 import {
   resolvePersistedPublicID,
   toPendingAttachments,
@@ -77,7 +78,9 @@ function buildContinueGenerationPrompt(t: ReturnType<typeof useTranslations>): s
  */
 export function useChatMessageActions({
   submitMessage,
-  visibleMessages,
+  startPaneRound,
+  board,
+  setPaneFirstAnswers,
   combinedMessages,
   replaceMessage,
   onConversationForked,
@@ -86,7 +89,10 @@ export function useChatMessageActions({
   reload,
 }: {
   submitMessage: (input: SubmitChatMessageInput) => Promise<boolean>;
-  visibleMessages: ChatAreaMessage[];
+  // Lets every window answer a new version of the shared first message.
+  startPaneRound: (submission: SubmitChatMessageInput) => boolean;
+  board: ChatPaneBoard | null;
+  setPaneFirstAnswers: React.Dispatch<React.SetStateAction<ChatPaneFirstAnswers>>;
   combinedMessages: ChatAreaMessage[];
   replaceMessage: (message: MessageDTO) => void;
   onConversationForked?: (conversation: ConversationDTO) => Promise<void> | void;
@@ -96,6 +102,20 @@ export function useChatMessageActions({
 }) {
   const t = useTranslations("chat.submit");
 
+  // A message in a window is answered by that window's model, whatever the conversation's model is.
+  const submitForMessage = React.useCallback(
+    async (message: ChatAreaMessage, submission: SubmitChatMessageInput) => {
+      if (board && message.role === "user" && message.publicID === board.forkUserPublicID) {
+        return startPaneRound(submission);
+      }
+      const pane = board ? paneOfMessage(board, message.publicID) : undefined;
+      return submitMessage(
+        pane ? { ...submission, platformModelName: pane.platformModelName, keepConversationModel: true } : submission,
+      );
+    },
+    [board, startPaneRound, submitMessage],
+  );
+
   const onRetryUserMessage = React.useCallback(
     async (message: ChatAreaMessage) => {
       const sourceMessagePublicID = resolvePersistedPublicID(message.publicID);
@@ -103,7 +123,7 @@ export function useChatMessageActions({
         toast.error(t("retryReplyFailed"), { description: t("continueReplyUnavailable") });
         return;
       }
-      await submitMessage({
+      await submitForMessage(message, {
         content: message.content.trim(),
         currentAttachments: toPendingAttachments(message),
         resetComposer: false,
@@ -112,51 +132,42 @@ export function useChatMessageActions({
         branchReason: "retry",
       });
     },
-    [submitMessage, t],
+    [submitForMessage, t],
   );
 
-  const submitCompareSummary = React.useCallback(
-    async (turn: ChatCompareTurn, platformModelName?: string) => {
-      const user = combinedMessages.find((item) => item.publicID === turn.userPublicID);
-      const answers = turn.columns
-        .map((column) => currentCompareVersion(column, turn.selectedPublicID))
-        .filter(isSummarizableAnswer);
-      if (!user || !resolvePersistedPublicID(user.publicID) || answers.length < MIN_SUMMARY_ANSWERS) {
+  /** Consolidates the newest answer of every window. */
+  const onSummarizePanes = React.useCallback(
+    async (platformModelName?: string) => {
+      const answers = board ? summarizablePaneAnswers(board) : [];
+      const question = combinedMessages.find(
+        (item) => item.role === "user" && item.publicID === answers[0]?.parentPublicID,
+      );
+      if (!board || !question || !resolvePersistedPublicID(question.publicID) || answers.length < MIN_SUMMARY_ANSWERS) {
         toast.error(t("compareSummaryUnavailable"));
         return;
       }
       await submitMessage({
-        content: user.content.trim(),
-        currentAttachments: toPendingAttachments(user),
+        content: question.content.trim(),
+        currentAttachments: toPendingAttachments(question),
         resetComposer: false,
-        parentMessagePublicID: user.publicID,
+        parentMessagePublicID: question.publicID,
         sourceMessagePublicID: answers[0].publicID,
         branchReason: "summary",
         compareAnswerPublicIDs: answers.map((item) => item.publicID),
-        platformModelName,
+        platformModelName: platformModelName ?? paneOfMessage(board, answers[0].publicID)?.platformModelName,
         keepConversationModel: true,
+        followBranch: false,
       });
     },
-    [combinedMessages, submitMessage, t],
-  );
-
-  const onSummarizeCompareTurn = React.useCallback(
-    (turn: ChatCompareTurn) => submitCompareSummary(turn),
-    [submitCompareSummary],
+    [board, combinedMessages, submitMessage, t],
   );
 
   // Retries the turn with the composer's current settings, including its reasoning effort.
   const onRetryAssistantMessage = React.useCallback(
     async (message: ChatAreaMessage) => {
       // A plain retry would answer the question again; a summary has to consolidate the answers again.
-      const summarizedTurn =
-        message.branchReason === "summary"
-          ? Array.from(buildCompareTurns(combinedMessages, visibleMessages).values()).find(
-              (turn) => turn.userPublicID === message.parentPublicID,
-            )
-          : undefined;
-      if (summarizedTurn) {
-        await submitCompareSummary(summarizedTurn, message.platformModelName);
+      if (board && message.branchReason === "summary" && !paneOfMessage(board, message.publicID)) {
+        await onSummarizePanes(message.platformModelName);
         return;
       }
       const parentUser = combinedMessages.find(
@@ -172,36 +183,16 @@ export function useChatMessageActions({
         toast.error(t("retryReplyFailed"), { description: t("continueReplyUnavailable") });
         return;
       }
-      const siblings = combinedMessages.filter(
-        (item) => item.role === "assistant" && item.parentPublicID === message.parentPublicID,
-      );
-      // An answer in a compare turn keeps its own model, and keeps the conversation where it is
-      // unless it is the answer the conversation continues from.
-      const compared = siblings.some((item) => item.branchReason === "compare");
-      await submitMessage({
+      await submitForMessage(message, {
         content: parentUser.content.trim(),
         currentAttachments: toPendingAttachments(parentUser),
         resetComposer: false,
         parentMessagePublicID: parentUserPublicID,
         sourceMessagePublicID: assistantSourceMessagePublicID,
         branchReason: "retry",
-        ...(compared
-          ? {
-              platformModelName: message.platformModelName,
-              keepConversationModel: true,
-              followBranch: visibleMessages.some((item) => item.publicID === message.publicID),
-            }
-          : {}),
       });
     },
-    [combinedMessages, submitCompareSummary, submitMessage, t, visibleMessages],
-  );
-
-  const onSelectMessageBranch = React.useCallback(
-    (message: ChatAreaMessage) => {
-      setBranchSelections((previous) => ({ ...previous, [toBranchKey(message.parentPublicID)]: message.publicID }));
-    },
-    [setBranchSelections],
+    [board, combinedMessages, onSummarizePanes, submitForMessage, t],
   );
 
   const onContinueAssistantMessage = React.useCallback(
@@ -212,7 +203,7 @@ export function useChatMessageActions({
         toast.error(t("continueReplyFailed"), { description: t("continueReplyUnavailable") });
         return;
       }
-      await submitMessage({
+      await submitForMessage(message, {
         content: buildContinueGenerationPrompt(t),
         currentAttachments: [],
         resetComposer: false,
@@ -220,7 +211,7 @@ export function useChatMessageActions({
         branchReason: "default",
       });
     },
-    [submitMessage, t],
+    [submitForMessage, t],
   );
 
   const saveMessageInPlace = React.useCallback(
@@ -258,7 +249,7 @@ export function useChatMessageActions({
         toast.error(t("retryReplyFailed"), { description: t("continueReplyUnavailable") });
         return false;
       }
-      const ok = await submitMessage({
+      const ok = await submitForMessage(message, {
         content: content.trim(),
         currentAttachments: toPendingAttachments(message),
         resetComposer: false,
@@ -268,7 +259,7 @@ export function useChatMessageActions({
       });
       return ok;
     },
-    [saveMessageInPlace, submitMessage, t],
+    [saveMessageInPlace, submitForMessage, t],
   );
 
   const onEditAssistantMessage = React.useCallback(
@@ -328,29 +319,32 @@ export function useChatMessageActions({
   );
 
   const onCycleMessageBranch = React.useCallback(
-    (parentPublicID: string | null, direction: "previous" | "next") => {
-      const siblings = buildChildrenIndex(combinedMessages).get(toBranchKey(parentPublicID)) ?? [];
+    (parentPublicID: string | null, direction: "previous" | "next", message?: ChatAreaMessage) => {
+      const step = direction === "previous" ? -1 : 1;
+      const pane = board && message ? paneOfMessage(board, message.publicID) : undefined;
+      if (pane && parentPublicID === board?.forkUserPublicID && pane.versions.length > 0) {
+        const index = pane.versions.findIndex((item) => item.publicID === message?.publicID);
+        const next = index < 0 ? undefined : pane.versions[index + step];
+        if (next) {
+          setPaneFirstAnswers((previous) => ({
+            ...previous,
+            [pane.key]: { publicID: next.publicID, total: pane.versions.length },
+          }));
+        }
+        return;
+      }
+      const siblings = paneSiblings(combinedMessages, parentPublicID);
       if (siblings.length <= 1) {
         return;
       }
       setBranchSelections((prev) => {
         const parentKey = toBranchKey(parentPublicID);
-        const selectedPublicID = prev[parentKey] || siblings[siblings.length - 1]?.publicID;
-        const currentIndex = siblings.findIndex((item) => item.publicID === selectedPublicID);
-        if (currentIndex < 0) {
-          return prev;
-        }
-        const nextIndex = direction === "previous" ? currentIndex - 1 : currentIndex + 1;
-        if (nextIndex < 0 || nextIndex >= siblings.length) {
-          return prev;
-        }
-        return {
-          ...prev,
-          [parentKey]: siblings[nextIndex].publicID,
-        };
+        const selectedIndex = siblings.findIndex((item) => item.publicID === prev[parentKey]);
+        const next = siblings[(selectedIndex < 0 ? siblings.length - 1 : selectedIndex) + step];
+        return next ? { ...prev, [parentKey]: next.publicID } : prev;
       });
     },
-    [combinedMessages, setBranchSelections],
+    [board, combinedMessages, setBranchSelections, setPaneFirstAnswers],
   );
 
   return {
@@ -362,7 +356,6 @@ export function useChatMessageActions({
     onForkMessage,
     onDeleteMessage,
     onCycleMessageBranch,
-    onSelectMessageBranch,
-    onSummarizeCompareTurn,
+    onSummarizePanes,
   };
 }

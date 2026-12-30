@@ -37,7 +37,6 @@ import {
 } from "@/components/ui/input-group";
 import { PlusIcon } from "@/components/ui/plus";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { ChatComparePicker, type ChatCompareSettings } from "@/features/chat/components/sections/chat-compare-picker";
 import { ChatKnowledgeBases } from "@/features/chat/components/sections/chat-knowledge-bases";
 import { ChatMCP } from "@/features/chat/components/sections/chat-mcp";
 import { ChatUIComponents } from "@/features/chat/components/sections/chat-ui-components";
@@ -104,6 +103,8 @@ const TEMPORARY_NOTICE_TRANSITION = {
   duration: 0.22,
   ease: [0.16, 1, 0.3, 1] as const,
 };
+// With several windows, each window chooses its own model.
+const PANE_MENTION_KINDS = ["file", "knowledge", "tool", "skill", "prompt"] as const;
 const TEMPORARY_MENTION_KINDS = ["model", "knowledge", "tool", "skill", "prompt"] as const;
 
 type QueuedComposerMessage = {
@@ -151,8 +152,8 @@ type ChatInputProps = {
   modelDisabled?: boolean;
   dropActive?: boolean;
   temporaryMode?: boolean;
-  // Absent where answers cannot be compared.
-  compare?: ChatCompareSettings;
+  // How many windows the message goes to; the model is then chosen in each window, not here.
+  paneCount?: number;
   autoFocusKey: string;
   onDraftChange: (value: string) => void;
   onModelChange: (platformModelName: string) => void;
@@ -251,7 +252,7 @@ function ChatInputComponent({
   modelDisabled = false,
   dropActive = false,
   temporaryMode = false,
-  compare,
+  paneCount = 1,
   autoFocusKey,
   onDraftChange,
   onModelChange,
@@ -299,7 +300,7 @@ function ChatInputComponent({
     listeningPlaceholder: tComposer("voiceListeningPlaceholder"),
     onDraftChange,
     onError: handleSpeechInputError,
-    placeholder: tComposer("inputPlaceholder"),
+    placeholder: paneCount > 1 ? tComposer("paneBroadcastPlaceholder", { count: paneCount }) : tComposer("inputPlaceholder"),
     startingPlaceholder: tComposer("voiceStartingPlaceholder"),
   });
   const [hoveredTool, setHoveredTool] = React.useState<"upload" | "screenshot" | null>(null);
@@ -323,7 +324,7 @@ function ChatInputComponent({
   const hasSubmitContent = hasDraftText || attachments.length > 0;
   const canSend = hasSubmitContent && !loading && !uploading;
   const submitActionLabel = hasSubmitContent
-    ? sending
+    ? sending && paneCount === 1
       ? tComposer("queueMessage")
       : tChat("send")
     : sending
@@ -558,7 +559,7 @@ function ChatInputComponent({
     anchorRef: inputGroupRef,
     textareaRef,
     toolsDisabled: isMediaMode,
-    enabledKinds: temporaryMode ? TEMPORARY_MENTION_KINDS : undefined,
+    enabledKinds: temporaryMode ? TEMPORARY_MENTION_KINDS : paneCount > 1 ? PANE_MENTION_KINDS : undefined,
     onDraftChange,
     onFileSelect: onAttachExistingFile,
     onModelCatalogRefresh,
@@ -1215,16 +1216,6 @@ function ChatInputComponent({
                 />
               ) : null}
 
-              {compare && !isMediaMode ? (
-                <ChatComparePicker
-                  modelOptions={modelOptions}
-                  selectedPlatformModelName={selectedPlatformModelName}
-                  settings={compare}
-                  placementPreference={isConversationMode ? "top" : "bottom"}
-                  disabled={loading || uploading}
-                />
-              ) : null}
-
               {hasDraftText ? (
                 <Tooltip>
                   <TooltipTrigger asChild>
@@ -1256,7 +1247,7 @@ function ChatInputComponent({
             </div>
 
             <div className="flex min-w-0 flex-1 items-center justify-end gap-1 overflow-hidden sm:gap-1.5">
-              {selectedModel ? (
+              {selectedModel && paneCount === 1 ? (
                 <ChatModelControls
                   controls={isMediaMode ? mediaControls : selectedModel.controls}
                   selections={isMediaMode ? mediaControlSelections : controlSelections}
@@ -1272,7 +1263,7 @@ function ChatInputComponent({
                   labels={isMediaMode ? { title: mediaParametersLabel, more: mediaParametersLabel } : undefined}
                 />
               ) : null}
-              {showAdvancedOptions ? (
+              {showAdvancedOptions && paneCount === 1 ? (
                 <ChatModelConfig
                   open={advancedOptionsOpen}
                   onOpenChange={setAdvancedOptionsOpen}
@@ -1290,18 +1281,20 @@ function ChatInputComponent({
                   onDefaultOptionsRestore={onOptionsDefaultRestore}
                 />
               ) : null}
-              <ChatModelPicker
-                modelOptions={modelOptions}
-                billingDisplayCurrency={billingDisplayCurrency}
-                billingDisplayUsdToCnyRate={billingDisplayUsdToCnyRate}
-                billingEnabled={billingEnabled}
-                selectedPlatformModelName={selectedPlatformModelName}
-                loading={modelLoading}
-                disabled={modelDisabled}
-                onModelCatalogRefresh={onModelCatalogRefresh}
-                onModelChange={onModelChange}
-                placementPreference={isConversationMode ? "top" : "bottom"}
-              />
+              {paneCount === 1 ? (
+                <ChatModelPicker
+                  modelOptions={modelOptions}
+                  billingDisplayCurrency={billingDisplayCurrency}
+                  billingDisplayUsdToCnyRate={billingDisplayUsdToCnyRate}
+                  billingEnabled={billingEnabled}
+                  selectedPlatformModelName={selectedPlatformModelName}
+                  loading={modelLoading}
+                  disabled={modelDisabled}
+                  onModelCatalogRefresh={onModelCatalogRefresh}
+                  onModelChange={onModelChange}
+                  placementPreference={isConversationMode ? "top" : "bottom"}
+                />
+              ) : null}
 
               <Tooltip>
                 <TooltipTrigger asChild>

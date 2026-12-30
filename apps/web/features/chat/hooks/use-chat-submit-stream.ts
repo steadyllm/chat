@@ -2,8 +2,10 @@
 
 import type * as React from "react";
 
+import type { RunningCompareTurn } from "@/features/chat/hooks/use-chat-compare-turn";
 import { useChatMessageSubmit } from "@/features/chat/hooks/use-chat-message-submit";
 import { useChatStreamBuffer } from "@/features/chat/hooks/use-chat-stream-buffer";
+import type { ChatPaneBoard, ChatPaneFirstAnswers } from "@/features/chat/model/chat-compare";
 import type {
   ChatModelOption,
   PendingAttachment,
@@ -64,8 +66,12 @@ export function useChatSubmitStream({
   onConversationRunFinished,
   onConversationRunStarted,
   resumeGenerationActive,
-  compareModels,
+  paneModels,
+  board,
   autoCompareSummary,
+  runningTurns,
+  setRunningTurns,
+  setPaneFirstAnswers,
   collectUIStates,
 }: {
   conversationID: string | null;
@@ -113,8 +119,12 @@ export function useChatSubmitStream({
   onConversationRunFinished?: (runID: string) => void;
   onConversationRunStarted?: (runID: string, conversationPublicID: string) => void;
   resumeGenerationActive?: boolean;
-  compareModels: string[];
+  paneModels: readonly string[];
+  board: ChatPaneBoard | null;
   autoCompareSummary: boolean;
+  runningTurns: readonly RunningCompareTurn[];
+  setRunningTurns: React.Dispatch<React.SetStateAction<readonly RunningCompareTurn[]>>;
+  setPaneFirstAnswers: React.Dispatch<React.SetStateAction<ChatPaneFirstAnswers>>;
   collectUIStates?: (messages: readonly ChatAreaMessage[]) => MessageUIStateInput[];
 }) {
   const streamBuffer = useChatStreamBuffer({
@@ -174,8 +184,12 @@ export function useChatSubmitStream({
     onConversationRunFinished,
     onConversationRunStarted,
     resumeGenerationActive,
-    compareModels,
+    paneModels,
+    board,
     autoCompareSummary,
+    runningTurns,
+    setRunningTurns,
+    setPaneFirstAnswers,
     collectUIStates,
   });
 

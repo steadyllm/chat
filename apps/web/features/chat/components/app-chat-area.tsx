@@ -15,13 +15,20 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { resolveModelOptionLabel } from "@/entities/model";
 import { ConversationShareDialog, sharePatchFromDTO, useSidebarConversationField } from "@/entities/conversation";
-import { ChatArea, ChatAreaLoadError, ChatAreaSkeleton } from "@/features/chat/components/sections/chat-area";
+import {
+  ChatArea,
+  ChatAreaLoadError,
+  ChatAreaSkeleton,
+  type ChatMessageThreadProps,
+} from "@/features/chat/components/sections/chat-area";
 import { ChatArtifactWorkspace } from "@/features/chat/components/sections/chat-artifact";
 import { ChatUIBlockPanel } from "@/features/chat/components/sections/chat-ui-block-panel";
 import { ChatEmptyState } from "@/features/chat/components/sections/chat-empty";
 import { ChatInput } from "@/features/chat/components/sections/chat-input";
+import type { ChatPaneModelMenu } from "@/features/chat/components/sections/chat-pane-header";
+import { ChatPaneSummary } from "@/features/chat/components/sections/chat-pane-summary";
+import { type ChatPaneItem, ChatPanes } from "@/features/chat/components/sections/chat-panes";
 import { ChatScreenshotPreviewDialog } from "@/features/chat/components/sections/chat-screenshot-preview-dialog";
 import { TemporaryChatModeControl } from "@/features/chat/components/sections/chat-temporary-mode-control";
 import { useChatSession } from "@/features/chat/context/chat-session-context";
@@ -55,11 +62,18 @@ import { useChatConversationDefaults } from "@/features/chat/hooks/use-chat-conv
 import { useChatTemporaryRuntime } from "@/features/chat/hooks/use-chat-temporary-runtime";
 import { useChatUIBlockStateRuntime } from "@/features/chat/hooks/use-chat-ui-block-state";
 import { filterAvailableMCPToolIDs } from "@/features/chat/model/chat-mcp-tool-defaults";
-import { isCompareChatModel, withComparedMessages } from "@/features/chat/model/chat-compare";
+import {
+  type ChatPane,
+  isCompareChatModel,
+  isLiveMessage,
+  paneBoardMessages,
+  paneParentPublicID,
+  sharedMessageCount,
+} from "@/features/chat/model/chat-compare";
 import type { ChatAreaMessage, } from "@/features/chat/types/messages";
 import { useSettingsChatPreferences } from "@/features/settings";
 import { cn } from "@/lib/utils";
-import type { ConversationDTO, ConversationOptions } from "@/shared/api/conversation-types";
+import type { ConversationDTO, ConversationOptions, MessageDTO } from "@/shared/api/conversation-types";
 import { useAuthSession } from "@/shared/auth/auth-session-context";
 import { DeleteFilesOption } from "@/entities/file";
 import { hasMultipleImageAttachmentProcessors, normalizeImageAttachmentProcessorSelection } from "@/entities/mcp";
@@ -68,6 +82,15 @@ import { resolveChatContentWidthClassName } from "@/entities/user-settings";
 const EMPTY_CONVERSATION_OPTIONS: ConversationOptions = {};
 const EMPTY_LIST: never[] = [];
 const TOP_LOAD_OLDER_MESSAGES_THRESHOLD_PX = 48;
+
+// Loaded messages that continue more than one message outside the loaded page.
+function hasSeparateThreads(messages: readonly MessageDTO[]): boolean {
+  const loaded = new Set(messages.map((message) => message.publicID));
+  const missing = new Set(
+    messages.map((message) => message.parentPublicID?.trim() || "").filter((parent) => parent && !loaded.has(parent)),
+  );
+  return missing.size > 1;
+}
 
 export function AppChatArea() {
   const t = useTranslations("chat");
@@ -425,7 +448,13 @@ export function AppChatArea() {
   // Interactive component state lives above both runtimes: persistent chats write
   // it per message, temporary chats only send it with the next turn.
   const uiBlockState = useChatUIBlockStateRuntime();
-  const compare = useChatComparePreferences(modelOptions, selectedPlatformModelName);
+  const compare = useChatComparePreferences(modelOptions, selectedPlatformModelName, setSelectedPlatformModelName);
+  // Temporary chats keep one linear history in the browser, so they have one window.
+  const paneModelOptions = React.useMemo(() => modelOptions.filter(isCompareChatModel), [modelOptions]);
+  const newChatPaneModels =
+    !temporaryMode && !conversationID && compare.paneCount > 1 && compare.paneModels.length > 1
+      ? compare.paneModels
+      : EMPTY_LIST;
   const {
     currentLeafMessage,
     onCycleMessageBranch,
@@ -447,9 +476,11 @@ export function AppChatArea() {
     visibleMessageCount,
     visibleMessages,
     isConversationMode,
-    compareTurns,
-    onSelectMessageBranch,
-    onSummarizeCompareTurn,
+    board,
+    onPaneModelChange,
+    onSendPaneMessage,
+    onStopPane,
+    onSummarizePanes,
   } = useChatRuntime({
     conversationID,
     resetToken: newConversationRevision,
@@ -488,12 +519,17 @@ export function AppChatArea() {
     resumingActivityLabel,
     resumingRunID,
     collectUIStates: uiBlockState.collectTurnUIStates,
-    compareModels: compare.compareModels,
+    paneModels: newChatPaneModels,
     autoCompareSummary: compare.autoSummary,
   });
+  const onSummarizeAllPanes = React.useCallback(() => void onSummarizePanes(), [onSummarizePanes]);
   const generating = sending;
   const uploadDropDisabled = loading || uploading;
   const onStopActiveMessage = React.useCallback(() => {
+    if (board) {
+      onStopMessage();
+      return;
+    }
     const visibleRunID = currentLeafMessage?.runID?.trim() || "";
     if (resumingRunID && visibleRunID === resumingRunID) {
       void cancelResumedGeneration();
@@ -503,6 +539,7 @@ export function AppChatArea() {
       return;
     }
   }, [
+    board,
     cancelResumedGeneration,
     currentLeafMessage?.runID,
     onStopMessage,
@@ -541,8 +578,11 @@ export function AppChatArea() {
     if (loading || loadingOlder || !hasOlder || loadingOlderInFlightRef.current) {
       return;
     }
+    // Windows share one page of messages, and only the message they all answered first tells that
+    // there are windows at all, so a split conversation is loaded completely.
+    const split = Boolean(board) || hasSeparateThreads(messages);
     const viewport = messageContentRef.current?.closest<HTMLElement>("[data-slot='message-scroller-viewport']");
-    if (!viewport || viewport.scrollHeight - viewport.clientHeight > TOP_LOAD_OLDER_MESSAGES_THRESHOLD_PX) {
+    if (!split && (!viewport || viewport.scrollHeight - viewport.clientHeight > TOP_LOAD_OLDER_MESSAGES_THRESHOLD_PX)) {
       return;
     }
     loadingOlderInFlightRef.current = true;
@@ -551,7 +591,7 @@ export function AppChatArea() {
       .finally(() => {
         loadingOlderInFlightRef.current = false;
       });
-  }, [hasOlder, loadOlderMessages, loading, loadingOlder, visibleMessages]);
+  }, [board, hasOlder, loadOlderMessages, loading, loadingOlder, messages, visibleMessages]);
 
   const {
     onEditGeneratedImageAttachment,
@@ -596,12 +636,25 @@ export function AppChatArea() {
     currentConversation,
     deleteFilesByDefault,
   });
+  const [sharedPaneKey, setSharedPaneKey] = React.useState("");
+  const sharedPane = board?.panes.find((pane) => pane.key === sharedPaneKey);
   const shareDefaultMessagePublicIDs = React.useMemo(
     () =>
-      visibleMessages
+      (sharedPane?.messages ?? visibleMessages)
         .filter((item) => !item.isPending && Boolean(item.serverMessageID) && item.publicID.trim())
         .map((item) => item.publicID.trim()),
-    [visibleMessages],
+    [sharedPane, visibleMessages],
+  );
+  const onShareWholeConversation = React.useCallback(() => {
+    setSharedPaneKey("");
+    onShareActiveConversation();
+  }, [onShareActiveConversation]);
+  const onSharePane = React.useCallback(
+    (pane: ChatPane) => {
+      setSharedPaneKey(pane.key);
+      onShareActiveConversation();
+    },
+    [onShareActiveConversation],
   );
 
   const screenshotMessages = React.useMemo(
@@ -701,8 +754,8 @@ export function AppChatArea() {
     [conversationID, temporaryMode, uiBlockState.store],
   );
   const artifactMessages = React.useMemo(
-    () => (temporaryMode ? displayMessages : withComparedMessages(displayMessages, compareTurns)),
-    [compareTurns, displayMessages, temporaryMode],
+    () => (board && !temporaryMode ? paneBoardMessages(board) : displayMessages),
+    [board, displayMessages, temporaryMode],
   );
   const artifactWorkspace = useChatArtifacts({
     scopeKey: conversationID,
@@ -774,6 +827,11 @@ export function AppChatArea() {
     !temporaryMode &&
     Boolean(conversationID) &&
     (loading || messageDataConversationID !== conversationID);
+  // The window layout: a running or loaded one, or the empty windows of a new chat.
+  const paneModels: readonly string[] = temporaryMode
+    ? EMPTY_LIST
+    : (board?.panes.map((pane) => pane.platformModelName) ??
+      (visibleMessages.length === 0 ? newChatPaneModels : EMPTY_LIST));
   const chatInputProps = {
     draft,
     loading: composerLoading,
@@ -791,7 +849,7 @@ export function AppChatArea() {
     billingDisplayCurrency,
     billingDisplayUsdToCnyRate,
     billingEnabled,
-    selectedPlatformModelName,
+    selectedPlatformModelName: paneModels[0] ?? selectedPlatformModelName,
     availableTools: temporaryMode ? temporaryAvailableTools : availableTools,
     selectedToolIDs: temporaryMode ? temporarySelectedToolIDs : selectedToolIDs,
     selectedSkills,
@@ -812,15 +870,7 @@ export function AppChatArea() {
     modelLoading: modelsLoading,
     dropActive: fileDragActive,
     temporaryMode,
-    // Temporary chats keep one linear history in the browser, so they have no sibling answers.
-    compare: temporaryMode
-      ? undefined
-      : {
-          models: compare.compareModels,
-          onModelsChange: compare.setCompareModels,
-          autoSummary: compare.autoSummary,
-          onAutoSummaryChange: compare.setAutoSummary,
-        },
+    paneCount: paneModels.length || 1,
     autoFocusKey: conversationID ?? `${conversationKey}:${newConversationRevision}`,
     onDraftChange: setDraft,
     onModelChange: setSelectedPlatformModelName,
@@ -850,16 +900,111 @@ export function AppChatArea() {
   const isConversationLoading = !temporaryMode && Boolean(conversationID) && loading && visibleMessageCount === 0 && displayMessages.length === 0;
   const isConversationLoadFailed = !temporaryMode && Boolean(conversationID) && !loading && errorMsg.trim().length > 0 && visibleMessageCount === 0;
   const shouldUseCenteredComposer =
-    !isConversationLoading && !isConversationLoadFailed && !composerConversationMode && displayMessages.length === 0;
-  const missingComparePanes = compare.paneCount - 1 - compare.compareModels.length;
-  const compareHint = temporaryMode || compare.paneCount === 1 || modelsLoading || !selectedModel || !isCompareChatModel(selectedModel)
-    ? ""
-    : [
-        t("compare.paneModels", {
-          models: [selectedPlatformModelName, ...compare.compareModels].map((name) => resolveModelOptionLabel(name)).join(t("compare.modelSeparator")),
-        }),
-        missingComparePanes > 0 ? t("compare.fewerModels", { count: compare.compareModels.length + 1 }) : "",
-      ].join(" ");
+    !isConversationLoading &&
+    !isConversationLoadFailed &&
+    !composerConversationMode &&
+    displayMessages.length === 0 &&
+    paneModels.length === 0;
+  const threadProps: ChatMessageThreadProps = {
+    messages: displayMessages,
+    attachmentContentLoader: temporaryMode ? temporaryRuntime.loadAttachmentContent : undefined,
+    persistMessageFeedback: !temporaryMode,
+    uiBlockState: chatUIBlockState,
+    allowFullToolResults: !temporaryMode,
+    busy: composerSending,
+    messageContentRef,
+    onScroll,
+    onRetryUserMessage: temporaryMode ? temporaryRuntime.onRetryUserMessage : onRetryUserMessage,
+    onRetryAssistantMessage: temporaryMode ? temporaryRuntime.onRetryAssistantMessage : onRetryAssistantMessage,
+    onContinueAssistantMessage: temporaryMode ? undefined : onContinueAssistantMessage,
+    onEditAssistantMessage: temporaryMode ? temporaryRuntime.onEditAssistantMessage : onEditAssistantMessage,
+    onEditUserMessage: temporaryMode ? temporaryRuntime.onEditUserMessage : onEditUserMessage,
+    onForkMessage: temporaryMode ? undefined : onForkMessage,
+    onDeleteMessage: temporaryMode ? undefined : onDeleteMessage,
+    modelOptions,
+    selectedPlatformModelName,
+    onModelChange: setSelectedPlatformModelName,
+    onModelCatalogRefresh: refreshModelCatalogForComposer,
+    onEditImageAttachment: temporaryMode
+      ? (attachment, source) => onEditGeneratedImageAttachment(attachment, source, temporaryRuntime.getImageFile(attachment))
+      : onEditGeneratedImageAttachment,
+    onExtendVideoAttachment: onExtendGeneratedVideoAttachment,
+    onOpenCodeArtifact: artifactWorkspace.openArtifact,
+    onOpenUIBlock: artifactWorkspace.openBlock,
+    onCycleMessageBranch,
+    markdownRender,
+    autoExpandThinking,
+    autoExpandToolCalls,
+    showModelInfo,
+    showLatency,
+    showTokenUsage,
+    showBillingCost,
+    showProcessTrace,
+    sendShortcut,
+    billingDisplayCurrency,
+    billingDisplayUsdToCnyRate,
+    splitRightInset: hasInlineArtifact,
+    contentWidthClassName: chatContentWidthClassName,
+    screenshot: {
+      selectionMode: screenshot.selectionMode,
+      selectedIDs: screenshot.selectedIDs,
+      selectedCount: screenshot.selectedCount,
+      capturing: screenshot.capturing,
+      onToggleSelection: screenshot.toggleSelection,
+      onSelectAll: screenshot.selectMany,
+      onClearSelection: screenshot.clearSelection,
+      onPruneSelection: screenshot.pruneSelection,
+      onCapture: screenshot.captureSelectedMessages,
+      onExit: screenshot.exitSelectionMode,
+    },
+  };
+  const paneThreadProps: ChatMessageThreadProps = {
+    ...threadProps,
+    compact: true,
+    messageContentRef: undefined,
+    onScroll: undefined,
+    splitRightInset: false,
+    contentWidthClassName: "max-w-none",
+    screenshot: undefined,
+  };
+  const paneItems: ChatPaneItem[] = board
+    ? board.panes.map((pane) => ({
+        key: pane.key,
+        platformModelName: pane.platformModelName,
+        live: pane.live,
+        ready: Boolean(paneParentPublicID(board, pane)),
+        thread: {
+          ...paneThreadProps,
+          messages: pane.messages,
+          sharedMessageCount: sharedMessageCount(board, pane),
+          busy: pane.live,
+          selectedPlatformModelName: pane.platformModelName,
+          onModelChange: (platformModelName) => onPaneModelChange(pane.key, platformModelName),
+        },
+        onModelChange: (platformModelName) => onPaneModelChange(pane.key, platformModelName),
+        onShare: canOperateConversation ? () => onSharePane(pane) : undefined,
+        onSend: (text) => onSendPaneMessage(pane, text),
+        onStop: pane.messages.some(isLiveMessage) ? () => void onStopPane(pane) : undefined,
+      }))
+    : paneModels.map((platformModelName, index) => ({
+        key: `new-${index}`,
+        platformModelName,
+        live: false,
+        ready: false,
+        thread: null,
+        onModelChange: (next) => compare.setPaneModel(index, next),
+        onSend: () => false,
+      }));
+  const paneModelMenu: ChatPaneModelMenu = {
+    modelOptions: paneModelOptions,
+    modelOptionPolicy,
+    modelsLoading,
+    billingDisplayCurrency,
+    billingDisplayUsdToCnyRate,
+    billingEnabled,
+    onModelCatalogRefresh: refreshModelCatalogForComposer,
+    refreshModelOption,
+  };
   const modeControl = !conversationID ? (
     <TemporaryChatModeControl
       active={temporaryMode}
@@ -894,7 +1039,6 @@ export function AppChatArea() {
             contentWidthClassName={chatContentWidthClassName}
           >
             <ChatInput {...chatInputProps} />
-            {compareHint ? <p className="mt-3 px-3 text-xs leading-5 text-muted-foreground">{compareHint}</p> : null}
           </ChatEmptyState>
         </div>
       ) : (
@@ -918,38 +1062,38 @@ export function AppChatArea() {
               ) : (
                 <ChatArea
                   title={temporaryMode ? t("temporary.title") : activeConversationTitle}
-                  headerAction={modeControl}
+                  headerAction={
+                    paneModels.length > 0 ? (
+                      <div className="ml-auto flex shrink-0 items-center gap-1">
+                        <ChatPaneSummary
+                          key={conversationID ?? newConversationRevision}
+                          board={board}
+                          busy={composerSending}
+                          conversationTitle={activeConversationTitle}
+                          threadProps={paneThreadProps}
+                          autoSummary={compare.autoSummary}
+                          onAutoSummaryChange={compare.setAutoSummary}
+                          onSummarize={onSummarizeAllPanes}
+                        />
+                        {modeControl}
+                      </div>
+                    ) : (
+                      modeControl
+                    )
+                  }
                   starred={activeConversationStarred}
                   canOperateConversation={temporaryMode ? false : canOperateConversation}
-                  messages={displayMessages}
-                  compareTurns={temporaryMode ? undefined : compareTurns}
-                  onSelectMessageBranch={temporaryMode ? undefined : onSelectMessageBranch}
-                  onSummarizeCompareTurn={temporaryMode ? undefined : onSummarizeCompareTurn}
-                  attachmentContentLoader={temporaryMode ? temporaryRuntime.loadAttachmentContent : undefined}
-                  persistMessageFeedback={!temporaryMode}
-                  uiBlockState={chatUIBlockState}
-                  allowFullToolResults={!temporaryMode}
-                  busy={composerSending}
-                  messageContentRef={messageContentRef}
-                  onScroll={onScroll}
-                  onRetryUserMessage={temporaryMode ? temporaryRuntime.onRetryUserMessage : onRetryUserMessage}
-                  onRetryAssistantMessage={temporaryMode ? temporaryRuntime.onRetryAssistantMessage : onRetryAssistantMessage}
-                  onContinueAssistantMessage={temporaryMode ? undefined : onContinueAssistantMessage}
-                  onEditAssistantMessage={temporaryMode ? temporaryRuntime.onEditAssistantMessage : onEditAssistantMessage}
-                  onEditUserMessage={temporaryMode ? temporaryRuntime.onEditUserMessage : onEditUserMessage}
-                  onForkMessage={temporaryMode ? undefined : onForkMessage}
-                  onDeleteMessage={temporaryMode ? undefined : onDeleteMessage}
-                  modelOptions={modelOptions}
-                  selectedPlatformModelName={selectedPlatformModelName}
-                  onModelChange={setSelectedPlatformModelName}
-                  onModelCatalogRefresh={refreshModelCatalogForComposer}
-                  onEditImageAttachment={temporaryMode
-                    ? (attachment, source) => onEditGeneratedImageAttachment(attachment, source, temporaryRuntime.getImageFile(attachment))
-                    : onEditGeneratedImageAttachment}
-                  onExtendVideoAttachment={onExtendGeneratedVideoAttachment}
-                  onOpenCodeArtifact={artifactWorkspace.openArtifact}
-                  onOpenUIBlock={artifactWorkspace.openBlock}
-                  onCycleMessageBranch={onCycleMessageBranch}
+                  thread={threadProps}
+                  panes={
+                    paneModels.length > 0 ? (
+                      <ChatPanes
+                        key={board?.key ?? "new"}
+                        items={paneItems}
+                        menu={paneModelMenu}
+                        sendShortcut={sendShortcut}
+                      />
+                    ) : undefined
+                  }
                   onToggleStar={temporaryMode ? undefined : onToggleActiveConversationStar}
                   onRename={temporaryMode ? undefined : onRenameActiveConversation}
                   onAutoRename={temporaryMode ? undefined : onAutoRenameActiveConversation}
@@ -962,37 +1106,13 @@ export function AppChatArea() {
                     projects,
                     onSelect: onSetActiveConversationProject,
                   }}
-                  onShare={temporaryMode ? undefined : onShareActiveConversation}
+                  onShare={temporaryMode ? undefined : onShareWholeConversation}
                   shareActive={activeConversationShared}
                   onExport={temporaryMode ? undefined : onExportActiveConversation}
                   onDelete={temporaryMode ? undefined : onRequestDeleteActiveConversation}
-                  markdownRender={markdownRender}
-                  autoExpandThinking={autoExpandThinking}
-                  autoExpandToolCalls={autoExpandToolCalls}
-                  showModelInfo={showModelInfo}
-                  showLatency={showLatency}
-                  showTokenUsage={showTokenUsage}
-                  showBillingCost={showBillingCost}
-                  showProcessTrace={showProcessTrace}
-                  sendShortcut={sendShortcut}
-                  billingDisplayCurrency={billingDisplayCurrency}
-                  billingDisplayUsdToCnyRate={billingDisplayUsdToCnyRate}
-                  splitRightInset={hasInlineArtifact}
-                  contentWidthClassName={chatContentWidthClassName}
-                  onScreenshotLatest={screenshot.captureLatestMessages}
-                  onScreenshotSelect={screenshot.startSelectionScreenshot}
-                  screenshot={{
-                    selectionMode: screenshot.selectionMode,
-                    selectedIDs: screenshot.selectedIDs,
-                    selectedCount: screenshot.selectedCount,
-                    capturing: screenshot.capturing,
-                    onToggleSelection: screenshot.toggleSelection,
-                    onSelectAll: screenshot.selectMany,
-                    onClearSelection: screenshot.clearSelection,
-                    onPruneSelection: screenshot.pruneSelection,
-                    onCapture: screenshot.captureSelectedMessages,
-                    onExit: screenshot.exitSelectionMode,
-                  }}
+                  // A picture of several scrolling windows would show only what is on screen.
+                  onScreenshotLatest={paneModels.length > 0 ? undefined : screenshot.captureLatestMessages}
+                  onScreenshotSelect={paneModels.length > 0 ? undefined : screenshot.startSelectionScreenshot}
                 />
               )}
             </div>
@@ -1040,6 +1160,7 @@ export function AppChatArea() {
             conversationPublicID={actionConversationID}
             conversationTitle={activeConversationTitle}
             defaultMessagePublicIDs={shareDefaultMessagePublicIDs}
+            onlyDefaultMessages={Boolean(sharedPane)}
             onShareChange={(share) => {
               touchByPublicID(actionConversationID, sharePatchFromDTO(share));
             }}

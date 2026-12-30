@@ -54,6 +54,10 @@ type ChatModelPickerProps = {
   onModelChange: (platformModelName: string) => void;
   /** Side the phone menu opens on: below the composer on the landing page, above it in a conversation. */
   placementPreference: "top" | "bottom";
+  /** Trigger edge the menu lines up with. */
+  align?: "start" | "end";
+  /** Unique on the page; pass one wherever more than one picker is shown. */
+  triggerID?: string;
 };
 
 const MODEL_MENU_COLLISION_PADDING = 24;
@@ -885,10 +889,12 @@ export function ChatModelPicker({
   onModelCatalogRefresh,
   onModelChange,
   placementPreference,
+  align = "end",
+  triggerID = "chat-model-menu-trigger",
 }: ChatModelPickerProps) {
   const t = useTranslations("chat.modelPicker");
   const isMobile = useIsMobile();
-  const mobileShift = useChatPopoverAlignOffset("end");
+  const mobileShift = useChatPopoverAlignOffset(align);
   const [open, setOpen] = React.useState(false);
   const [activeGroupKey, setActiveGroupKey] = React.useState("");
   const [mobileGroupKey, setMobileGroupKey] = React.useState<string | null>(null);
@@ -1297,7 +1303,7 @@ export function ChatModelPicker({
           <PopoverTrigger asChild>
             <InputGroupButton
               ref={mobileShift.triggerRef}
-              id="chat-model-menu-trigger"
+              id={triggerID}
               type="button"
               variant="ghost"
               size="sm"
@@ -1325,7 +1331,7 @@ export function ChatModelPicker({
               which never fits below the landing composer, so it always opened upwards. */}
           <PopoverContent
             ref={isMobile ? mobileShift.contentRef : undefined}
-            align="end"
+            align={align}
             alignOffset={isMobile ? mobileShift.alignOffset : 0}
             side={isMobile ? placementPreference : "bottom"}
             avoidCollisions={!isMobile}

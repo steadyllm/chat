@@ -72,7 +72,7 @@ func (h *Handler) CreateConversationShare(c *gin.Context) {
 			return
 		}
 	}
-	result, err := h.service.CreateConversationShare(c.Request.Context(), userID, publicID, req.DefaultMessagePublicIDs)
+	result, err := h.service.CreateConversationShare(c.Request.Context(), userID, publicID, req.DefaultMessagePublicIDs, req.OnlyDefaultMessages)
 	if err != nil {
 		writeConversationShareError(c, err)
 		return
@@ -113,7 +113,7 @@ func (h *Handler) RegenerateConversationShare(c *gin.Context) {
 			return
 		}
 	}
-	result, err := h.service.RegenerateConversationShare(c.Request.Context(), userID, publicID, req.DefaultMessagePublicIDs)
+	result, err := h.service.RegenerateConversationShare(c.Request.Context(), userID, publicID, req.DefaultMessagePublicIDs, req.OnlyDefaultMessages)
 	if err != nil {
 		writeConversationShareError(c, err)
 		return

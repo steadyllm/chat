@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useChatSession } from "@/features/chat/context/chat-session-context";
-import { resolveCompareModels } from "@/features/chat/model/chat-compare";
+import { replacePaneModel, resolvePaneModels } from "@/features/chat/model/chat-compare";
 import type { ChatModelOption } from "@/features/chat/types/chat-runtime";
 import { isStringArray, parseJSON } from "@/shared/lib/type-guards";
 
@@ -27,12 +27,16 @@ function writeStorage(key: string, value: string) {
 }
 
 /**
- * Which other models answer along with the composer's own. The number of panes returns to one when
- * the page is reloaded, because every extra model is billed; the picked models are remembered, so
- * choosing a layout brings them back.
+ * How many windows a new chat opens with and the model in each. The number of windows returns to
+ * one when the page is reloaded, because every extra model is billed; the picked models are
+ * remembered, so choosing a layout brings them back.
  */
-export function useChatComparePreferences(modelOptions: ChatModelOption[], selectedPlatformModelName: string) {
-  const { comparePaneCount, setComparePaneCount } = useChatSession();
+export function useChatComparePreferences(
+  modelOptions: ChatModelOption[],
+  selectedPlatformModelName: string,
+  setSelectedPlatformModelName: (platformModelName: string) => void,
+) {
+  const { comparePaneCount } = useChatSession();
   const [pickedModels, setPickedModels] = React.useState<string[]>([]);
   const [autoSummary, setAutoSummaryState] = React.useState(true);
 
@@ -47,20 +51,18 @@ export function useChatComparePreferences(modelOptions: ChatModelOption[], selec
     writeStorage(AUTO_SUMMARY_STORAGE_KEY, enabled ? "on" : "off");
   }, []);
 
-  const setCompareModels = React.useCallback(
-    (models: string[]) => {
-      setComparePaneCount(models.length + 1);
-      // Going back to one pane keeps the picks for the next time.
-      if (models.length === 0) return;
-      setPickedModels(models);
-      writeStorage(PICKED_MODELS_STORAGE_KEY, JSON.stringify(models));
-    },
-    [setComparePaneCount],
-  );
-
-  const compareModels = React.useMemo(
-    () => resolveCompareModels(modelOptions, selectedPlatformModelName, pickedModels, comparePaneCount - 1),
+  const paneModels = React.useMemo(
+    () => resolvePaneModels(modelOptions, selectedPlatformModelName, pickedModels, comparePaneCount),
     [comparePaneCount, modelOptions, pickedModels, selectedPlatformModelName],
   );
-  return { paneCount: comparePaneCount, compareModels, setCompareModels, autoSummary, setAutoSummary };
+  const setPaneModel = React.useCallback(
+    (index: number, platformModelName: string) => {
+      const [first, ...others] = replacePaneModel(paneModels, index, platformModelName);
+      if (first) setSelectedPlatformModelName(first);
+      setPickedModels(others);
+      writeStorage(PICKED_MODELS_STORAGE_KEY, JSON.stringify(others));
+    },
+    [paneModels, setSelectedPlatformModelName],
+  );
+  return { paneCount: comparePaneCount, paneModels, setPaneModel, autoSummary, setAutoSummary };
 }

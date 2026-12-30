@@ -22886,6 +22886,10 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                },
+                "onlyDefaultMessages": {
+                    "description": "OnlyDefaultMessages 为 true 时快照只包含 defaultMessagePublicIDs，不带其他分支（分享同屏中的单个窗口）。",
+                    "type": "boolean"
                 }
             }
         },
@@ -31554,7 +31558,7 @@ const docTemplate = `{
                     "maxLength": 64
                 },
                 "compareAnswerPublicIDs": {
-                    "description": "CompareAnswerPublicIDs 仅用于 branchReason=summary：要总结的回答 public_id，须同属一条用户消息，至少两个。",
+                    "description": "CompareAnswerPublicIDs 仅用于 branchReason=summary：要总结的回答 public_id，须属于同一会话，至少两个。",
                     "type": "array",
                     "maxItems": 8,
                     "items": {

@@ -108,6 +108,7 @@ export function buildBranchScopePath(messages: ChatAreaMessage[]): string[] {
 export function buildSubmissionBranchScopePath(
   messages: ChatAreaMessage[],
   parentMessagePublicID: string | null | undefined,
+  combinedMessages: ChatAreaMessage[],
 ): string[] {
   const visiblePath = buildBranchScopePath(messages);
   const parentPublicID = parentMessagePublicID?.trim() || "";
@@ -115,7 +116,18 @@ export function buildSubmissionBranchScopePath(
     return [];
   }
   const parentIndex = visiblePath.indexOf(parentPublicID);
-  return parentIndex >= 0 ? visiblePath.slice(0, parentIndex + 1) : visiblePath;
+  if (parentIndex >= 0) {
+    return visiblePath.slice(0, parentIndex + 1);
+  }
+  // A message sent in another pane belongs to that pane's thread, not to the visible branch.
+  const byPublicID = new Map(combinedMessages.map((message) => [message.publicID, message]));
+  const path: string[] = [];
+  let current = byPublicID.get(parentPublicID);
+  while (current && !path.includes(current.publicID)) {
+    path.unshift(current.publicID);
+    current = byPublicID.get(current.parentPublicID?.trim() || "");
+  }
+  return path.length > 0 ? path : visiblePath;
 }
 
 export function branchScopePathsEqual(left: readonly string[], right: readonly string[]): boolean {

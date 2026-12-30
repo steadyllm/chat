@@ -1269,6 +1269,8 @@ export interface CreateConversationRequest {
 export interface CreateConversationShareRequest {
   /** @maxItems 1000 */
   defaultMessagePublicIDs?: string[];
+  /** OnlyDefaultMessages 为 true 时快照只包含 defaultMessagePublicIDs，不带其他分支（分享同屏中的单个窗口）。 */
+  onlyDefaultMessages?: boolean;
 }
 
 export interface CreateModelDisplayGroupRequest {
@@ -4131,7 +4133,7 @@ export interface SendMessageRequest {
   /** @maxLength 64 */
   clientRunID?: string;
   /**
-   * CompareAnswerPublicIDs 仅用于 branchReason=summary：要总结的回答 public_id，须同属一条用户消息，至少两个。
+   * CompareAnswerPublicIDs 仅用于 branchReason=summary：要总结的回答 public_id，须属于同一会话，至少两个。
    * @maxItems 8
    */
   compareAnswerPublicIDs: string[];

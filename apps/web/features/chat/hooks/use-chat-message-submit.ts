@@ -5,13 +5,21 @@ import * as React from "react";
 import { toast } from "sonner";
 import { useChatExchangeSync } from "@/features/chat/hooks/use-chat-exchange-sync";
 import { useChatHiddenRuns } from "@/features/chat/hooks/use-chat-hidden-runs";
-import { useChatCompareTurn } from "@/features/chat/hooks/use-chat-compare-turn";
+import { type RunningCompareTurn, useChatCompareTurn } from "@/features/chat/hooks/use-chat-compare-turn";
 import { type SubmitChatMessageInput, useChatMessageActions } from "@/features/chat/hooks/use-chat-message-actions";
 import { useChatQueueDispatch } from "@/features/chat/hooks/use-chat-queue-dispatch";
 import { useChatRunStream } from "@/features/chat/hooks/use-chat-run-stream";
 import { useChatStopMessage } from "@/features/chat/hooks/use-chat-stop-message";
 import { useChatSubmissionQueue } from "@/features/chat/hooks/use-chat-submission-queue";
-import { resolveModelRequestOptions } from "@/features/chat/model/chat-compare";
+import {
+  type ChatPane,
+  type ChatPaneBoard,
+  type ChatPaneFirstAnswers,
+  isLiveMessage,
+  paneBoardMessages,
+  paneParentPublicID,
+  resolveModelRequestOptions,
+} from "@/features/chat/model/chat-compare";
 import { toBranchKey } from "@/features/chat/model/chat-thread";
 import {
   conversationTitleFromFirstUserMessage,
@@ -127,8 +135,12 @@ export function useChatMessageSubmit({
   onConversationRunFinished,
   onConversationRunStarted,
   resumeGenerationActive = false,
-  compareModels,
+  paneModels,
+  board,
   autoCompareSummary,
+  runningTurns,
+  setRunningTurns,
+  setPaneFirstAnswers,
   collectUIStates,
 }: {
   conversationID: string | null;
@@ -183,9 +195,14 @@ export function useChatMessageSubmit({
   onConversationRunFinished?: (runID: string) => void;
   onConversationRunStarted?: (runID: string, conversationPublicID: string) => void;
   resumeGenerationActive?: boolean;
-  // Other models that answer each new message next to the composer's own.
-  compareModels: string[];
+  // The model of every window a new chat opens with; empty for an ordinary chat.
+  paneModels: readonly string[];
+  // Set while the visible conversation is split into one window per model.
+  board: ChatPaneBoard | null;
   autoCompareSummary: boolean;
+  runningTurns: readonly RunningCompareTurn[];
+  setRunningTurns: React.Dispatch<React.SetStateAction<readonly RunningCompareTurn[]>>;
+  setPaneFirstAnswers: React.Dispatch<React.SetStateAction<ChatPaneFirstAnswers>>;
   // Interactive component state on the branch being continued, attached to chat turns.
   collectUIStates?: (messages: readonly ChatAreaMessage[]) => MessageUIStateInput[];
 }) {
@@ -225,6 +242,9 @@ export function useChatMessageSubmit({
   const visibleMessagesRef = React.useRef(visibleMessages);
   visibleBranchScopePathRef.current = visibleBranchScopePath;
   visibleMessagesRef.current = visibleMessages;
+  // The messages on screen: with several windows that is more than the visible branch.
+  const displayedMessagesRef = React.useRef(visibleMessages);
+  displayedMessagesRef.current = board ? paneBoardMessages(board) : visibleMessages;
   const sending = React.useMemo(
     () =>
       Array.from(activeStreamsRef.current.values()).some((active) =>
@@ -312,7 +332,7 @@ export function useChatMessageSubmit({
       onConcurrencyLimited,
     }: SubmitChatMessageInput) => {
       const requestedModel =
-        requestedModelName && requestedModelName !== selectedPlatformModelName
+        requestedModelName
           ? modelOptions.find((item) => item.platformModelName === requestedModelName)
           : undefined;
       const planResult = planChatSubmission({
@@ -366,7 +386,7 @@ export function useChatMessageSubmit({
       // Snapshot before the optimistic exchange joins the branch: the server keeps
       // only blocks on the new message's own ancestor chain, so retries and edits
       // can send the whole visible branch.
-      const turnUIStates = plan.submitTask === "chat" ? (uiStates ?? collectUIStates?.(visibleMessagesRef.current)) : undefined;
+      const turnUIStates = plan.submitTask === "chat" ? (uiStates ?? collectUIStates?.(displayedMessagesRef.current)) : undefined;
       const {
         payloadContent,
         platformModelName,
@@ -996,19 +1016,23 @@ export function useChatMessageSubmit({
     setQueuedSubmissions,
   ]);
 
-  const collectVisibleUIStates = React.useCallback(
-    () => collectUIStates?.(visibleMessagesRef.current),
-    [collectUIStates, visibleMessagesRef],
+  const collectDisplayedUIStates = React.useCallback(
+    () => collectUIStates?.(displayedMessagesRef.current),
+    [collectUIStates],
   );
-  const { compareRunning, startCompareTurn, stopCompareTurn } = useChatCompareTurn({
-    collectVisibleUIStates,
+  const { compareRunning, startCompareTurn, continuePanes, stopCompareTurn } = useChatCompareTurn({
+    collectUIStates: collectDisplayedUIStates,
     conversationScopeKey,
+    runningTurns,
+    setRunningTurns,
     submitMessage,
   });
+  const boardBusy = Boolean(board && (compareRunning || board.panes.some((pane) => pane.live) || board.summaries.some(isLiveMessage)));
 
-  const onStopMessage = useChatStopMessage({
+  const { onStopMessage, onStopRuns } = useChatStopMessage({
     activeStreamsRef,
     stopCompareTurn,
+    board,
     currentLeafMessage,
     conversationScopeKeyRef,
     visibleBranchScopePathRef,
@@ -1017,8 +1041,38 @@ export function useChatMessageSubmit({
   });
 
   const onSendMessage = React.useCallback(async () => {
-    // A follow-up needs the turn's final answer as its parent, and that is not known yet.
-    if (compareRunning || (compareModels.length > 0 && (sending || resumeGenerationActive))) {
+    const content = draft.trim();
+    if (board) {
+      // The panes stay in step: a shared message waits until every one of them can take it.
+      if (boardBusy) {
+        toast(t("compareWaitForAnswers"));
+        return;
+      }
+      const submissions = board.panes.flatMap((pane): SubmitChatMessageInput[] => {
+        const parentMessagePublicID = paneParentPublicID(board, pane);
+        return parentMessagePublicID
+          ? [
+              {
+                content,
+                currentAttachments: attachments,
+                resetComposer: false,
+                parentMessagePublicID,
+                branchReason: "default",
+                platformModelName: pane.platformModelName,
+                keepConversationModel: true,
+              },
+            ]
+          : [];
+      });
+      if (submissions.length === 0) {
+        toast.error(t("retryReplyFailed"), { description: t("continueReplyUnavailable") });
+        return;
+      }
+      submissions[0].resetComposer = true;
+      await continuePanes({ submissions, autoSummary: autoCompareSummary });
+      return;
+    }
+    if (compareRunning) {
       toast(t("compareWaitForAnswers"));
       return;
     }
@@ -1026,7 +1080,6 @@ export function useChatMessageSubmit({
       enqueueSubmission();
       return;
     }
-    const content = draft.trim();
     const parentMessagePublicID =
       resolvePersistedPublicID(currentLeafMessage?.publicID) ??
       resolveDefaultSubmissionParentMessage(visibleMessages)?.publicID ??
@@ -1038,12 +1091,39 @@ export function useChatMessageSubmit({
       parentMessagePublicID,
       branchReason: "default",
     };
-    if (compareModels.length > 0) {
-      await startCompareTurn({ submission, extraModels: compareModels, autoSummary: autoCompareSummary });
+    if (paneModels.length > 1) {
+      await startCompareTurn({ submission, models: paneModels, autoSummary: autoCompareSummary });
       return;
     }
     await submitMessage(submission);
-  }, [attachments, autoCompareSummary, compareModels, compareRunning, startCompareTurn, t, currentLeafMessage?.publicID, draft, enqueueSubmission, resumeGenerationActive, sending, submitMessage, visibleMessages]);
+  }, [attachments, autoCompareSummary, board, boardBusy, compareRunning, continuePanes, currentLeafMessage?.publicID, draft, enqueueSubmission, paneModels, resumeGenerationActive, sending, startCompareTurn, submitMessage, t, visibleMessages]);
+
+  // Continues one window's own thread; the others do not see the message.
+  const onSendPaneMessage = React.useCallback(
+    (pane: ChatPane, text: string) => {
+      const content = text.trim();
+      const parentMessagePublicID = board ? paneParentPublicID(board, pane) : null;
+      if (!content || pane.live || !parentMessagePublicID) {
+        return false;
+      }
+      void submitMessage({
+        content,
+        currentAttachments: [],
+        resetComposer: false,
+        parentMessagePublicID,
+        branchReason: "default",
+        platformModelName: pane.platformModelName,
+        keepConversationModel: true,
+      });
+      return true;
+    },
+    [board, submitMessage],
+  );
+
+  const onStopPane = React.useCallback(
+    (pane: ChatPane) => onStopRuns(pane.messages.filter(isLiveMessage).map((item) => item.runID)),
+    [onStopRuns],
+  );
 
   // Sends text that did not come from the composer (an interactive block's
   // `ask` button) as the next turn of the visible branch. The draft and its
@@ -1093,6 +1173,23 @@ export function useChatMessageSubmit({
     submitMessage,
   });
 
+  // A changed first message is answered by every window again.
+  const startPaneRound = React.useCallback(
+    (submission: SubmitChatMessageInput) => {
+      if (!board || boardBusy) {
+        toast(t("compareWaitForAnswers"));
+        return false;
+      }
+      void startCompareTurn({
+        submission,
+        models: board.panes.map((pane) => pane.platformModelName),
+        autoSummary: autoCompareSummary,
+      });
+      return true;
+    },
+    [autoCompareSummary, board, boardBusy, startCompareTurn, t],
+  );
+
   const {
     onRetryUserMessage,
     onRetryAssistantMessage,
@@ -1102,11 +1199,12 @@ export function useChatMessageSubmit({
     onForkMessage,
     onDeleteMessage,
     onCycleMessageBranch,
-    onSelectMessageBranch,
-    onSummarizeCompareTurn,
+    onSummarizePanes,
   } = useChatMessageActions({
     submitMessage,
-    visibleMessages,
+    startPaneRound,
+    board,
+    setPaneFirstAnswers,
     combinedMessages,
     replaceMessage,
     onConversationForked,
@@ -1117,8 +1215,9 @@ export function useChatMessageSubmit({
 
   return {
     onCycleMessageBranch,
-    onSelectMessageBranch,
-    onSummarizeCompareTurn,
+    onSummarizePanes,
+    onSendPaneMessage,
+    onStopPane,
     onEditAssistantMessage,
     onEditUserMessage,
     onContinueAssistantMessage,
@@ -1142,6 +1241,6 @@ export function useChatMessageSubmit({
         content: item.content,
         attachmentCount: item.attachments.length,
       })),
-    sending: sending || compareRunning,
+    sending: board ? boardBusy : sending || compareRunning,
   };
 }

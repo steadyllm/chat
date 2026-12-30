@@ -40,12 +40,14 @@ export function useConversationShareDialog({
   conversationPublicID,
   conversationTitle,
   defaultMessagePublicIDs,
+  onlyDefaultMessages,
   onShareChange,
   open,
 }: {
   conversationPublicID: string;
   conversationTitle: string;
   defaultMessagePublicIDs?: string[];
+  onlyDefaultMessages: boolean;
   onShareChange?: (share: ConversationShareDTO) => void;
   open: boolean;
 }) {
@@ -56,6 +58,8 @@ export function useConversationShareDialog({
   const [share, setShare] = React.useState<ConversationShareDTO | null>(null);
   const [loading, setLoading] = React.useState(false);
   const [working, setWorking] = React.useState<"create" | "revoke" | "regenerate" | null>(null);
+  // The link shown was created from this dialog's messages, not found from an earlier share.
+  const [createdHere, setCreatedHere] = React.useState(false);
   const active = isActiveShare(share);
   const currentURL = active ? resolveShareURL(share.shareID) : "";
   const snapshotMessageCount = active ? share.messageCount : (defaultMessagePublicIDs?.length ?? 0);
@@ -83,6 +87,7 @@ export function useConversationShareDialog({
     let cancelled = false;
     async function loadShare() {
       setLoading(true);
+      setCreatedHere(false);
       try {
         const token = await resolveAccessToken();
         if (!token || cancelled) {
@@ -129,7 +134,7 @@ export function useConversationShareDialog({
 
       setWorking(mode);
       try {
-        const payload = { defaultMessagePublicIDs };
+        const payload = { defaultMessagePublicIDs, onlyDefaultMessages };
         const next =
           mode === "create"
             ? await createConversationShare(token, conversationPublicID, payload)
@@ -137,6 +142,7 @@ export function useConversationShareDialog({
               ? await regenerateConversationShare(token, conversationPublicID, payload)
               : await revokeConversationShare(token, conversationPublicID);
         applyShare(next);
+        setCreatedHere(mode !== "revoke");
         toast.success(
           mode === "revoke"
             ? t("closed")
@@ -152,11 +158,12 @@ export function useConversationShareDialog({
         setWorking(null);
       }
     },
-    [applyShare, conversationPublicID, defaultMessagePublicIDs, hasDefaultBranch, resolveErrorMessage, t, tCommon, working],
+    [applyShare, conversationPublicID, defaultMessagePublicIDs, hasDefaultBranch, onlyDefaultMessages, resolveErrorMessage, t, tCommon, working],
   );
 
   return {
     active,
+    createdHere,
     currentURL,
     hasDefaultBranch,
     headerDescription,
