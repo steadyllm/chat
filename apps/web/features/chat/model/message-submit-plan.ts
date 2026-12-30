@@ -20,10 +20,18 @@ import {
 import { resolveImageLoadingAspectRatio } from "@/features/chat/model/message-submit-media";
 import type { ChatModelOption, PendingAttachment } from "@/features/chat/types/chat-runtime";
 import type { ChatAreaMessage, ImageLoadingAspectRatio } from "@/features/chat/types/messages";
-import type { ConversationOptions } from "@/shared/api/conversation-types";
+import type { ConversationDTO, ConversationOptions, MessageBranchReason } from "@/shared/api/conversation-types";
 import type { SkillSummaryDTO } from "@/shared/api/skills-types";
 
-export type ChatSubmissionBranchReason = "default" | "retry" | "edit";
+export type ChatSubmissionBranchReason = MessageBranchReason;
+
+// A conversation other than the visible one: later steps of a compare turn keep writing to the
+// conversation the turn started in, even after the user opened another one.
+export type ChatSubmissionTarget = {
+  conversationScopeKey: string;
+  conversationPublicID: string;
+  conversation: ConversationDTO | null;
+};
 
 export type ChatSubmissionBlock =
   | { kind: "invalid" }
@@ -72,6 +80,9 @@ export function planChatSubmission(input: {
   queuedSubmission?: QueuedChatSubmission;
   // Single-request option overrides merged over the composer options (e.g. "Regenerate with…").
   optionsOverride?: ConversationOptions;
+  target?: ChatSubmissionTarget;
+  // false starts the run without switching the visible branch to it.
+  followBranch?: boolean;
   attachmentFallbackContent: string;
   uploading: boolean;
   maxFilesPerMessage: number;
@@ -99,7 +110,7 @@ export function planChatSubmission(input: {
   const selectedKnowledgeBaseIDs = queuedSubmission?.selectedKnowledgeBaseIDs ?? input.selectedKnowledgeBaseIDs;
   const uiComponentIDs = queuedSubmission?.uiComponentIDs ?? input.uiComponentIDs;
   const htmlVisualPromptEnabled = queuedSubmission?.htmlVisualPromptEnabled ?? input.htmlVisualPromptEnabled;
-  const targetConversationScopeKey = queuedSubmission?.conversationScopeKey ?? input.visibleConversationScopeKey;
+  const targetConversationScopeKey = queuedSubmission?.conversationScopeKey ?? input.target?.conversationScopeKey ?? input.visibleConversationScopeKey;
   const resolvedParentPublicID = resolvePersistedPublicID(input.parentMessagePublicID);
   const targetBranchScopePath =
     queuedSubmission?.branchScopePath.slice() ??
@@ -110,19 +121,20 @@ export function planChatSubmission(input: {
     branchScopePath: targetBranchScopePath,
     branchScopeRunID: queuedSubmission?.branchScopeRunID ?? clientRunID,
   };
-  const shouldFollowSubmittedBranch =
-    !queuedSubmission ||
-    branchRunIsVisible(
+  const shouldFollowSubmittedBranch = queuedSubmission
+    ? branchRunIsVisible(
       targetBranchScope,
       clientRunID,
       input.visibleConversationScopeKey,
       input.visibleBranchScopePath,
       input.visibleMessages,
-    );
+    )
+    : input.followBranch !== false && targetConversationScopeKey === input.visibleConversationScopeKey;
   const selectedModel =
     input.modelOptions.find((item) => item.platformModelName === platformModelName) ?? null;
   const branchReason = input.branchReason ?? "default";
-  const concurrentBranchRun = branchReason === "retry" || branchReason === "edit";
+  const concurrentBranchRun = branchReason !== "default";
+  const siblingAnswer = branchReason === "compare" || branchReason === "summary";
   const targetConversationHasActiveStream = activeStreams.some((active) =>
     queuedSubmission
       ? branchScopesEqual(active, targetBranchScope)
@@ -177,9 +189,10 @@ export function planChatSubmission(input: {
   const exchangeKey = `local-exchange-${clientRunID}`;
   const resolvedSourcePublicID = resolvePersistedPublicID(input.sourceMessagePublicID);
   const assistantOnlyBranch =
-    branchReason === "retry" &&
     Boolean(resolvedParentPublicID && resolvedSourcePublicID) &&
-    combinedMessages.some((item) => item.publicID === resolvedSourcePublicID && item.role === "assistant");
+    (siblingAnswer ||
+      (branchReason === "retry" &&
+        combinedMessages.some((item) => item.publicID === resolvedSourcePublicID && item.role === "assistant")));
   const reusedUserMessage = assistantOnlyBranch
     ? combinedMessages.find(
         (item) => item.publicID === resolvedParentPublicID && item.role === "user",

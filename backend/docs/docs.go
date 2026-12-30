@@ -31521,22 +31521,37 @@ const docTemplate = `{
         "SendMessageRequest": {
             "type": "object",
             "required": [
+                "compareAnswerPublicIDs",
                 "content",
                 "contentType",
                 "knowledgeBaseIDs"
             ],
             "properties": {
+                "announceMessages": {
+                    "description": "AnnounceMessages 为 true 时流式接口在消息落库后先推送一条 messages_created 事件；旧客户端不认识该事件，因此按需开启。",
+                    "type": "boolean"
+                },
                 "branchReason": {
                     "type": "string",
                     "enum": [
                         "default",
                         "retry",
-                        "edit"
+                        "edit",
+                        "compare",
+                        "summary"
                     ]
                 },
                 "clientRunID": {
                     "type": "string",
                     "maxLength": 64
+                },
+                "compareAnswerPublicIDs": {
+                    "description": "CompareAnswerPublicIDs 仅用于 branchReason=summary：要总结的回答 public_id，须同属一条用户消息，至少两个。",
+                    "type": "array",
+                    "maxItems": 8,
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "content": {
                     "type": "string"
@@ -31564,6 +31579,10 @@ const docTemplate = `{
                     }
                 },
                 "htmlVisualPrompt": {
+                    "type": "boolean"
+                },
+                "keepConversationModel": {
+                    "description": "KeepConversationModel 为 true 时本轮使用的模型不写回会话的当前模型。",
                     "type": "boolean"
                 },
                 "knowledgeBaseIDs": {

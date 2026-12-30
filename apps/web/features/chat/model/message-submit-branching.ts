@@ -81,6 +81,26 @@ export function replaceCompletedBranchSelection(
   return changed ? next : previous;
 }
 
+// Moves a selection from optimistic IDs to the ones the server announced while the run is live.
+export function replaceAnnouncedBranchSelection(
+  previous: Record<string, string>,
+  branch: { parentPublicID: string | null; userKey: string; tempAssistantPublicID: string },
+  userPublicID: string,
+  assistantPublicID: string,
+): Record<string, string> {
+  if (previous[branch.userKey] !== branch.tempAssistantPublicID) {
+    return previous;
+  }
+  const next = { ...previous };
+  delete next[branch.userKey];
+  next[userPublicID] = assistantPublicID;
+  const parentKey = toBranchKey(branch.parentPublicID);
+  if (next[parentKey] === branch.userKey) {
+    next[parentKey] = userPublicID;
+  }
+  return next;
+}
+
 export function buildBranchScopePath(messages: ChatAreaMessage[]): string[] {
   return messages.map((message) => message.publicID.trim()).filter(Boolean);
 }

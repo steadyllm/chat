@@ -546,7 +546,7 @@ func inferAttachmentKind(mimeType string) string {
 func normalizeBranchReason(raw string) string {
 	value := strings.ToLower(strings.TrimSpace(raw))
 	switch value {
-	case "retry", "edit":
+	case "retry", "edit", branchReasonCompare, branchReasonSummary:
 		return value
 	default:
 		return "default"
@@ -635,6 +635,8 @@ type userContextInput struct {
 	RecallChunks        []domainconversation.MessageChunk
 	// UIStates 是用户在此前回复的交互式组件里当前设定的状态，只随本轮发送。
 	UIStates []uiStateContextBlock
+	// CompareAnswers 是本轮要总结的多个模型回答，只随本轮发送。
+	CompareAnswers []compareAnswer
 }
 
 type snapshotContext struct {
@@ -829,7 +831,8 @@ func injectUserContext(
 		len(input.RecallChunks) == 0 &&
 		len(input.Files) == 0 &&
 		len(input.UnretrievedFiles) == 0 &&
-		len(input.UIStates) == 0 {
+		len(input.UIStates) == 0 &&
+		len(input.CompareAnswers) == 0 {
 		return messages
 	}
 
@@ -965,6 +968,7 @@ type userContextXML struct {
 	ragNotice string
 	recall    []string
 	uiStates  []string
+	compare   []string
 }
 
 func (x userContextXML) empty() bool {
@@ -977,7 +981,8 @@ func (x userContextXML) empty() bool {
 		len(x.rag) == 0 &&
 		strings.TrimSpace(x.ragNotice) == "" &&
 		len(x.recall) == 0 &&
-		len(x.uiStates) == 0
+		len(x.uiStates) == 0 &&
+		len(x.compare) == 0
 }
 
 func buildUserContextXML(input userContextInput) userContextXML {
@@ -992,6 +997,7 @@ func buildUserContextXML(input userContextInput) userContextXML {
 		ragNotice: strings.TrimSpace(input.RAGNotice),
 		recall:    formatRecallContext(input.RecallChunks),
 		uiStates:  formatUIStateContext(input.UIStates),
+		compare:   formatCompareAnswerContext(input.CompareAnswers),
 	}
 }
 
@@ -1175,6 +1181,14 @@ func buildUserContextPrompt(userRequest string, contextXML userContextXML) strin
 		builder.WriteString("</notice>\n")
 		builder.WriteString(strings.Join(contextXML.uiStates, "\n"))
 		builder.WriteString("\n</ui_state>")
+	}
+	// 总结任务的要求与各模型回答紧挨用户原文，确保模型按“总结”而不是“再答一遍”处理本轮。
+	if len(contextXML.compare) > 0 {
+		builder.WriteString("\n<compare_answers>\n<notice>")
+		builder.WriteString(compareAnswersNotice)
+		builder.WriteString("</notice>\n")
+		builder.WriteString(strings.Join(contextXML.compare, "\n"))
+		builder.WriteString("\n</compare_answers>")
 	}
 	builder.WriteString("\n</ctx>")
 

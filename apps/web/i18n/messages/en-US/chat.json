@@ -441,7 +441,9 @@
     "moderationBlockedDescription": "This response was withdrawn after a safety check.",
     "moderationEventId": "Event ID: {id}",
     "moderationCategories": "Categories: {categories}",
-    "moderationBlockedBilled": "Upstream usage incurred before the block is billed as usual."
+    "moderationBlockedBilled": "Upstream usage incurred before the block is billed as usual.",
+    "compareWaitForAnswers": "Wait until every model has finished before sending the next message.",
+    "compareSummaryUnavailable": "At least two finished answers are needed for a summary."
   },
   "data": {
     "signInRequired": "Sign in before loading conversation messages.",
@@ -1186,5 +1188,19 @@
     "increase": "Increase",
     "decrease": "Decrease",
     "empty": "This model has no adjustable parameters."
+  },
+  "compare": {
+    "title": "Compare models",
+    "enabled": "{count} models answer side by side",
+    "description": "{model} and the models you pick below (up to {limit}) all answer each message. Each model is billed separately.",
+    "search": "Search models",
+    "empty": "No matching models",
+    "limit": "You can add up to {limit} models",
+    "autoSummary": "Summarize automatically",
+    "autoSummaryDescription": "The current model consolidates the answers when all are done. Billed as one more answer.",
+    "summary": "Summary",
+    "summarize": "Summarize these answers",
+    "continueFrom": "Continue from this",
+    "current": "Conversation continues here"
   }
 }

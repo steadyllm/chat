@@ -23,7 +23,8 @@ import { useSharePublicConversation } from "@/features/share/hooks/use-share-pub
 import { cn } from "@/lib/utils";
 import { StreamdownRender } from "@/shared/components/markdown/streamdown-render";
 import { UIBlockRegistryProvider } from "@/shared/components/markdown/ui-blocks";
-import type { MessageDTO, PublicSharedMessageDTO } from "@/shared/api/conversation-types";
+import { MESSAGE_BRANCH_REASONS, type MessageDTO, type PublicSharedMessageDTO } from "@/shared/api/conversation-types";
+import { isOneOf } from "@/shared/lib/type-guards";
 import type { FileContentLoader } from "@/entities/file";
 import { CenteredEmptyState } from "@/components/ui/empty-state";
 import { Button } from "@/components/ui/button";
@@ -69,6 +70,8 @@ function PublicShareSkeleton() {
   );
 }
 
+const isMessageBranchReason = isOneOf(MESSAGE_BRANCH_REASONS);
+
 function toReadOnlyMessageDTO(item: PublicSharedMessageDTO): MessageDTO {
   return {
     id: 0,
@@ -81,7 +84,7 @@ function toReadOnlyMessageDTO(item: PublicSharedMessageDTO): MessageDTO {
     role: item.role,
     contentType: item.contentType,
     content: item.content,
-    branchReason: item.branchReason === "retry" || item.branchReason === "edit" ? item.branchReason : "default",
+    branchReason: isMessageBranchReason(item.branchReason) ? item.branchReason : "default",
     sourceMessageID: null,
     sourcePublicID: item.sourcePublicID,
     tokenUsage: item.tokenUsage ?? 0,

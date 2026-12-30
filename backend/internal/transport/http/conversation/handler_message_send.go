@@ -144,6 +144,8 @@ func (h *Handler) parseSendMessageInput(c *gin.Context) (appconversation.SendMes
 		ParentMessagePublicID:   req.ParentMessagePublicID,
 		SourceMessagePublicID:   req.SourceMessagePublicID,
 		BranchReason:            req.BranchReason,
+		CompareAnswerPublicIDs:  req.CompareAnswerPublicIDs,
+		KeepConversationModel:   req.KeepConversationModel,
 	}
 
 	return input, conversation, &req, nil
@@ -380,6 +382,17 @@ func (h *Handler) StreamMessage(c *gin.Context) {
 			return appconversation.ErrMessageGenerationInterrupted
 		}
 		return flushErr
+	}
+
+	// messages_created 只写给发起请求的连接，不进入可续传的事件流：其他设备上的旧客户端续传时不认识它。
+	if req.AnnounceMessages {
+		input.OnMessagesCreated = func(userMessagePublicID string, assistantMessagePublicID string) {
+			_ = writeStreamEvent(map[string]any{
+				"type":                     "messages_created",
+				"userMessagePublicID":      userMessagePublicID,
+				"assistantMessagePublicID": assistantMessagePublicID,
+			})
+		}
 	}
 
 	defer h.service.FinishMessageGeneration(generationCtx, input.ClientRunID)

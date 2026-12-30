@@ -4,7 +4,7 @@ import type {
   ImageLoadingAspectRatio,
   MessageAttachment,
 } from "@/features/chat/types/messages";
-import type { ConversationOptions } from "@/shared/api/conversation-types";
+import type { ConversationOptions, MessageBranchReason } from "@/shared/api/conversation-types";
 import type { PublicModelPricingDTO } from "@/shared/api/model-types";
 import type { ModelControl, ModelNativeToolConfig, ModelReasoningCapability, ReasoningEffortLevel } from "@/entities/model";
 
@@ -109,11 +109,13 @@ export type PendingExchange = {
   tempAssistantPublicID: string;
   userPublicID?: string;
   assistantPublicID?: string;
+  // The placeholder answer's server ID, known before the run finishes; assistantPublicID still marks a settled run.
+  announcedAssistantPublicID?: string;
   runID?: string;
   platformModelName?: string;
   parentPublicID: string | null;
   sourcePublicID: string | null;
-  branchReason: "default" | "retry" | "edit";
+  branchReason: MessageBranchReason;
   reuseUserMessage: boolean;
   userContent: string;
   userAttachments?: PendingAttachment[];

@@ -441,7 +441,9 @@
     "moderationBlockedDescription": "安全检查后已撤回本轮回答。",
     "moderationEventId": "事件编号：{id}",
     "moderationCategories": "命中分类：{categories}",
-    "moderationBlockedBilled": "拦截前上游已产生的用量照常计费。"
+    "moderationBlockedBilled": "拦截前上游已产生的用量照常计费。",
+    "compareWaitForAnswers": "请等所有模型答完再发送下一条消息。",
+    "compareSummaryUnavailable": "至少需要两个已完成的回答才能总结。"
   },
   "data": {
     "signInRequired": "未登录，无法加载会话消息",
@@ -1186,5 +1188,19 @@
     "increase": "增加",
     "decrease": "减少",
     "empty": "该模型没有可调参数。"
+  },
+  "compare": {
+    "title": "多模型同屏",
+    "enabled": "{count} 个模型同屏回答",
+    "description": "每条消息由 {model} 和下面选中的模型（最多 {limit} 个）同时回答，各模型分别计费。",
+    "search": "搜索模型",
+    "empty": "没有匹配的模型",
+    "limit": "最多再选 {limit} 个模型",
+    "autoSummary": "自动总结",
+    "autoSummaryDescription": "全部答完后由当前模型汇总一次，单独计费",
+    "summary": "总结",
+    "summarize": "总结这些回答",
+    "continueFrom": "从此回答继续",
+    "current": "后续对话基于此"
   }
 }

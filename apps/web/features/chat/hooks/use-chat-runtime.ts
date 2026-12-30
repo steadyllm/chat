@@ -3,6 +3,7 @@
 import * as React from "react";
 import { useChatBranchState } from "@/features/chat/hooks/use-chat-branch-state";
 import { useChatSubmitStream } from "@/features/chat/hooks/use-chat-submit-stream";
+import { buildCompareTurns } from "@/features/chat/model/chat-compare";
 import type { ChatModelOption, PendingAttachment, PendingExchangeMap } from "@/features/chat/types/chat-runtime";
 import type { ChatAreaMessage } from "@/features/chat/types/messages";
 import type {
@@ -124,6 +125,8 @@ export function useChatRuntime({
   resumingRunID = "",
   resumingActivityLabel = "",
   collectUIStates,
+  compareModels,
+  autoCompareSummary,
 }: {
   conversationID: string | null;
   resetToken: number;
@@ -163,6 +166,9 @@ export function useChatRuntime({
   resumingActivityLabel?: string;
   // Interactive component state on the branch being continued, attached to chat turns.
   collectUIStates?: (messages: readonly ChatAreaMessage[]) => MessageUIStateInput[];
+  // Other models that answer each new message next to the selected one.
+  compareModels: string[];
+  autoCompareSummary: boolean;
 }) {
   const [showConversationLayout, setShowConversationLayout] = React.useState(false);
   const previousResetTokenRef = React.useRef(resetToken);
@@ -253,7 +259,14 @@ export function useChatRuntime({
     onConversationRunStarted,
     resumeGenerationActive: visibleResumeGenerationActive,
     collectUIStates,
+    compareModels,
+    autoCompareSummary,
   });
+
+  const compareTurns = React.useMemo(
+    () => buildCompareTurns(branchState.combinedMessages, branchState.visibleMessages),
+    [branchState.combinedMessages, branchState.visibleMessages],
+  );
 
   React.useEffect(() => {
     if (branchState.visibleMessageCount > 0) {
@@ -274,6 +287,9 @@ export function useChatRuntime({
   }, [resetToken]);
 
   return {
+    compareTurns,
+    onSelectMessageBranch: submitState.onSelectMessageBranch,
+    onSummarizeCompareTurn: submitState.onSummarizeCompareTurn,
     currentLeafMessage: branchState.currentLeafMessage,
     onCycleMessageBranch: submitState.onCycleMessageBranch,
     onEditAssistantMessage: submitState.onEditAssistantMessage,

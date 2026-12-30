@@ -64,7 +64,7 @@ func (s *Service) resolveMessageBranch(
 	}
 
 	if sourceMessage != nil {
-		if branchReason != "retry" && branchReason != "edit" {
+		if branchReason != "retry" && branchReason != "edit" && !isAssistantSiblingBranch(branchReason) {
 			return nil, ErrInvalidMessageBranch
 		}
 
@@ -84,8 +84,11 @@ func (s *Service) resolveMessageBranch(
 		switch sourceMessage.Role {
 		case "user":
 			// 用户重试/编辑会创建新的用户兄弟消息及新的助手子消息。
+			if isAssistantSiblingBranch(branchReason) {
+				return nil, ErrInvalidMessageBranch
+			}
 		case "assistant":
-			if branchReason != "retry" || parentMessage == nil || parentMessage.Role != "user" {
+			if (branchReason != "retry" && !isAssistantSiblingBranch(branchReason)) || parentMessage == nil || parentMessage.Role != "user" {
 				return nil, ErrInvalidMessageBranch
 			}
 		default:
@@ -241,8 +244,9 @@ func isRecoveredAssistantRetryUser(messages []model.Message, index int) bool {
 	if userMessage.Role != "user" || !strings.EqualFold(strings.TrimSpace(userMessage.Status), "error") {
 		return false
 	}
+	retryReason := strings.ToLower(strings.TrimSpace(retryAssistant.BranchReason))
 	if retryAssistant.Role != "assistant" ||
-		!strings.EqualFold(strings.TrimSpace(retryAssistant.BranchReason), "retry") ||
+		(retryReason != "retry" && !isAssistantSiblingBranch(retryReason)) ||
 		retryAssistant.SourceMessageID == nil ||
 		!isContextMessage(retryAssistant) {
 		return false
@@ -299,7 +303,8 @@ func buildModelContextMessages(branch *messageBranchState, userMessage *model.Me
 	messages := buildBranchMessagePath(branch, userMessage)
 	messages = recoverAssistantRetryUserStates(messages)
 	messages = filterBlockedMessages(messages)
-	if !strings.EqualFold(strings.TrimSpace(branchReason), "default") {
+	// 多模型同屏与总结必须看到和首个模型相同的历史，因此同样排除失败与已取消的历史行。
+	if normalizedReason := normalizeBranchReason(branchReason); normalizedReason != "default" && !isAssistantSiblingBranch(normalizedReason) {
 		return messages
 	}
 	currentMessageID := uint(0)
