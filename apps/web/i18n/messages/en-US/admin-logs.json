@@ -521,5 +521,62 @@
       "noUpstream": "This error carries no upstream response body"
     },
     "loadFailed": "Failed to load error logs"
+  },
+  "errorAlert": {
+    "trigger": "Alerts",
+    "title": "Error alerts",
+    "description": "Error logs are summarized per interval and sent by email or webhook once they reach the threshold. At most one alert is sent per interval; the first error arrives within about 10 seconds.",
+    "fields": {
+      "enabled": {
+        "label": "Enable error alerts",
+        "description": "When off, errors are neither counted nor sent."
+      },
+      "intervalMinutes": {
+        "label": "Interval (minutes)",
+        "description": "Minimum time between two alerts."
+      },
+      "threshold": {
+        "label": "Threshold (errors)",
+        "description": "Send only when an interval has at least this many errors."
+      },
+      "emailRecipients": {
+        "label": "Alert emails",
+        "description": "Separate several with commas. Sent through the SMTP server in the login settings."
+      },
+      "webhookURL": {
+        "label": "Webhook URL",
+        "description": "Feishu/Lark, DingTalk, WeCom, Telegram, Slack and Discord are formatted for the platform; other URLs receive generic JSON.",
+        "configuredPlaceholder": "Configured. Leave empty to keep it.",
+        "clear": "Clear",
+        "willClear": "The configured webhook will be removed when you save."
+      },
+      "ignoredErrorCodes": {
+        "label": "Ignored error codes",
+        "description": "Errors with these codes do not count. Separate several with commas."
+      }
+    },
+    "test": {
+      "send": "Send test alert",
+      "sending": "Sending",
+      "saveFirst": "Save before testing.",
+      "noChannel": "Configure at least one email or webhook.",
+      "line": "{channel}: {result}",
+      "resultTitle": "Test result",
+      "ok": "Sent",
+      "failed": "Failed",
+      "channels": {
+        "email": "Email",
+        "webhook": "Webhook"
+      }
+    },
+    "toast": {
+      "sessionExpired": "Your session has expired. Sign in again.",
+      "loadFailed": "Failed to load alert settings",
+      "saved": "Alert settings saved",
+      "saveFailed": "Failed to save alert settings",
+      "testSent": "Test alert sent",
+      "testPartlyFailed": "Some channels failed. See the test result.",
+      "testFailed": "Failed to send the test alert"
+    }
   }
 }

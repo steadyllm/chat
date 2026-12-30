@@ -6,7 +6,6 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
-	"crypto/tls"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -25,6 +24,7 @@ import (
 	domainuser "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/domain/user"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/infra/config"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/pkg/conv"
+	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/pkg/smtpmail"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/repository"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/shared/requestmeta"
 	"github.com/google/uuid"
@@ -1495,63 +1495,17 @@ type smtpConnection struct {
 }
 
 func sendSMTPMail(connection smtpConnection, message []byte) error {
-	dialer := net.Dialer{Timeout: emailSMTPTimeout}
-	var conn net.Conn
-	var err error
-	if connection.Port == 465 {
-		conn, err = tls.DialWithDialer(&dialer, "tcp", connection.Addr, &tls.Config{
-			ServerName:         connection.Host,
-			MinVersion:         tls.VersionTLS12,
-			InsecureSkipVerify: false,
-		})
-	} else {
-		conn, err = dialer.Dial("tcp", connection.Addr)
+	err := smtpmail.Send(smtpmail.Connection{
+		Addr:    connection.Addr,
+		Host:    connection.Host,
+		Port:    connection.Port,
+		Auth:    connection.Auth,
+		From:    connection.From,
+		To:      connection.To,
+		Timeout: emailSMTPTimeout,
+	}, message)
+	if errors.Is(err, smtpmail.ErrAuthUnsupported) {
+		return ErrSMTPAuthUnsupported
 	}
-	if err != nil {
-		return err
-	}
-	defer conn.Close()
-
-	client, err := smtp.NewClient(conn, connection.Host)
-	if err != nil {
-		return err
-	}
-	defer client.Close()
-
-	if connection.Port != 465 {
-		if ok, _ := client.Extension("STARTTLS"); ok {
-			if err = client.StartTLS(&tls.Config{ServerName: connection.Host, MinVersion: tls.VersionTLS12}); err != nil {
-				return err
-			}
-		}
-	}
-	if connection.Auth != nil {
-		if ok, _ := client.Extension("AUTH"); ok {
-			if err = client.Auth(connection.Auth); err != nil {
-				return err
-			}
-		} else {
-			return ErrSMTPAuthUnsupported
-		}
-	}
-	if err = client.Mail(connection.From); err != nil {
-		return err
-	}
-	for _, recipient := range connection.To {
-		if err = client.Rcpt(recipient); err != nil {
-			return err
-		}
-	}
-	writer, err := client.Data()
-	if err != nil {
-		return err
-	}
-	if _, err = writer.Write(message); err != nil {
-		_ = writer.Close()
-		return err
-	}
-	if err = writer.Close(); err != nil {
-		return err
-	}
-	return client.Quit()
+	return err
 }

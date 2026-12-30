@@ -64,6 +64,7 @@ type Service struct {
 	logger   *zap.Logger
 	inflight chan struct{}
 	dropped  atomic.Int64
+	observer func(domainerrorlog.Log)
 }
 
 // NewService 创建服务。
@@ -71,11 +72,20 @@ func NewService(repo repository.ErrorLogRepository, logger *zap.Logger) *Service
 	return &Service{repo: repo, logger: logger, inflight: make(chan struct{}, maxInflightWrites)}
 }
 
+// SetObserver 注册错误观察者（如告警统计）。它在 Record 中同步调用，必须只做轻量的内存操作；
+// 被限流丢弃的错误同样会通知，保证数据库故障时告警计数不失真。应在开始处理请求前调用。
+func (s *Service) SetObserver(observer func(domainerrorlog.Log)) {
+	s.observer = observer
+}
+
 // Record 异步持久化一次失败请求，不阻塞响应；写入失败或被限流丢弃时只记日志。
 func (s *Service) Record(ctx context.Context, input RecordInput) {
 	item := toDomainLog(input)
 	if item.RequestID == "" {
 		return
+	}
+	if s.observer != nil {
+		s.observer(item)
 	}
 	select {
 	case s.inflight <- struct{}{}:

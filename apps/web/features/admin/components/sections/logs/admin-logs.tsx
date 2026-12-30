@@ -1,6 +1,6 @@
 "use client";
 
-import { Trash2 } from "lucide-react";
+import { BellRing, Trash2 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import * as React from "react";
@@ -50,6 +50,7 @@ import { isAdminLogCleanupType } from "@/features/admin/model/admin-unions";
 import { AdminDateRangeFilter } from "@/features/admin/components/shared/date-range-filter";
 import { AdminDateTimePicker } from "@/features/admin/components/shared/date-time-picker";
 import { LogDetailSheet } from "@/features/admin/components/sections/logs/logs-detail-sheet";
+import { ErrorAlertDialog } from "@/features/admin/components/sections/logs/logs-error-alert-dialog";
 import { ErrorLogTable } from "@/features/admin/components/sections/logs/logs-error-logs";
 import { ModerationEventTable } from "@/features/admin/components/sections/logs/logs-moderation-events";
 import { RedemptionRecordTable } from "@/features/admin/components/sections/logs/logs-redemption-records";
@@ -927,6 +928,7 @@ export function AdminLogsPage() {
   });
   const { detail, setDetail, conversationDetailLoading, openConversationDetail, closeDetail } = useAdminLogsDetail();
   const [cleanupOpen, setCleanupOpen] = React.useState(false);
+  const [errorAlertOpen, setErrorAlertOpen] = React.useState(false);
   const billingDisplay = useAdminBillingDisplayOptions();
   // Bumping a type's revision remounts its table after a cleanup.
   const [cleanupRevisions, setCleanupRevisions] = React.useState<Partial<Record<AdminLogCleanupType, number>>>({});
@@ -941,16 +943,28 @@ export function AdminLogsPage() {
         <div className="min-w-0">
           <h3 className="text-sm font-semibold">{t("centerTitle")}</h3>
         </div>
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          className="h-8 gap-1.5 px-2 text-xs text-muted-foreground shadow-none hover:bg-destructive/10 hover:text-destructive"
-          onClick={() => setCleanupOpen(true)}
-        >
-          <Trash2 className="size-3.5 stroke-1" />
-          {t("cleanup.trigger")}
-        </Button>
+        <div className="flex items-center gap-1">
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-8 gap-1.5 px-2 text-xs text-muted-foreground shadow-none"
+            onClick={() => setErrorAlertOpen(true)}
+          >
+            <BellRing className="size-3.5 stroke-1" />
+            {t("errorAlert.trigger")}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-8 gap-1.5 px-2 text-xs text-muted-foreground shadow-none hover:bg-destructive/10 hover:text-destructive"
+            onClick={() => setCleanupOpen(true)}
+          >
+            <Trash2 className="size-3.5 stroke-1" />
+            {t("cleanup.trigger")}
+          </Button>
+        </div>
       </div>
 
       <Tabs defaultValue={initialTab} className="space-y-3">
@@ -1018,6 +1032,7 @@ export function AdminLogsPage() {
         onSuccess={handleCleanupSuccess}
         types={cleanupTypes}
       />
+      <ErrorAlertDialog open={errorAlertOpen} onOpenChange={setErrorAlertOpen} />
     </div>
   );
 }

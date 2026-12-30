@@ -5761,6 +5761,43 @@ const docTemplate = `{
                 ]
             }
         },
+        "/admin/logs/error-alert/test": {
+            "post": {
+                "description": "用当前保存的错误告警设置向每个已配置渠道（邮件、Webhook）发送一条测试消息，并返回各渠道结果",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "管理员发送测试告警",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/TestErrorAlertResponseDoc"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/AdminErrorDoc"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/AdminErrorDoc"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
         "/admin/mcp/servers": {
             "get": {
                 "description": "管理员查看已配置的 MCP 服务及其工具统计",
@@ -23972,6 +24009,28 @@ const docTemplate = `{
                 }
             }
         },
+        "ErrorAlertChannelResult": {
+            "type": "object",
+            "required": [
+                "channel",
+                "ok"
+            ],
+            "properties": {
+                "channel": {
+                    "type": "string",
+                    "enum": [
+                        "email",
+                        "webhook"
+                    ]
+                },
+                "error": {
+                    "type": "string"
+                },
+                "ok": {
+                    "type": "boolean"
+                }
+            }
+        },
         "ErrorLogListResponseDoc": {
             "type": "object",
             "required": [
@@ -32690,6 +32749,35 @@ const docTemplate = `{
                 "title": {
                     "type": "string",
                     "maxLength": 200
+                }
+            }
+        },
+        "TestErrorAlertResponse": {
+            "type": "object",
+            "required": [
+                "channels"
+            ],
+            "properties": {
+                "channels": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ErrorAlertChannelResult"
+                    }
+                }
+            }
+        },
+        "TestErrorAlertResponseDoc": {
+            "type": "object",
+            "required": [
+                "data",
+                "errorMsg"
+            ],
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/TestErrorAlertResponse"
+                },
+                "errorMsg": {
+                    "type": "string"
                 }
             }
         },

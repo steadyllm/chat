@@ -186,6 +186,18 @@ type CleanupLogsResponse struct {
 	DeletedCount int64     `json:"deletedCount"`
 }
 
+// ErrorAlertChannelResult 是测试告警在单个渠道上的发送结果。
+type ErrorAlertChannelResult struct {
+	Channel string `json:"channel" enums:"email,webhook"`
+	OK      bool   `json:"ok"`
+	Error   string `json:"error,omitempty"`
+}
+
+// TestErrorAlertResponse 测试告警响应。
+type TestErrorAlertResponse struct {
+	Channels []ErrorAlertChannelResult `json:"channels"`
+}
+
 // ImportOpenWebUIUsersResponse 从 OpenWebUI 导入用户响应。
 type ImportOpenWebUIUsersResponse struct {
 	Source                      string `json:"source"`
@@ -613,6 +625,12 @@ type DeletePermissionGroupResponseDoc struct {
 type CleanupLogsResponseDoc struct {
 	ErrorMsg string              `json:"errorMsg"`
 	Data     CleanupLogsResponse `json:"data"`
+}
+
+// TestErrorAlertResponseDoc 测试告警响应。
+type TestErrorAlertResponseDoc struct {
+	ErrorMsg string                 `json:"errorMsg"`
+	Data     TestErrorAlertResponse `json:"data"`
 }
 
 // ImportOpenWebUIUsersResponseDoc 从 OpenWebUI 导入用户响应。

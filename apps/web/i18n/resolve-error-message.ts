@@ -140,6 +140,12 @@ const SETTINGS_FIELD_LABELS: Record<AppLocale, Record<string, string>> = {
     "auth:public_auth_rate_limit_rpm": "Public auth rate limit",
     "auth:refresh_token_ttl_hours": "Refresh token TTL",
     "auth:smtp_from": "SMTP sender",
+    "alert:error_alert_enabled": "Error alerts",
+    "alert:error_alert_interval_minutes": "Alert interval",
+    "alert:error_alert_threshold": "Alert threshold",
+    "alert:error_alert_email_recipients": "Alert emails",
+    "alert:error_alert_webhook_url": "Alert webhook URL",
+    "alert:error_alert_ignored_error_codes": "Ignored error codes",
     "auth:smtp_host": "SMTP host",
     "auth:smtp_password": "SMTP password",
     "auth:smtp_port": "SMTP port",
@@ -192,6 +198,12 @@ const SETTINGS_FIELD_LABELS: Record<AppLocale, Record<string, string>> = {
     "auth:public_auth_rate_limit_rpm": "公开鉴权限流",
     "auth:refresh_token_ttl_hours": "刷新令牌有效期",
     "auth:smtp_from": "SMTP 发件人",
+    "alert:error_alert_enabled": "错误告警",
+    "alert:error_alert_interval_minutes": "告警汇总周期",
+    "alert:error_alert_threshold": "告警阈值",
+    "alert:error_alert_email_recipients": "告警邮箱",
+    "alert:error_alert_webhook_url": "告警 Webhook 地址",
+    "alert:error_alert_ignored_error_codes": "忽略的错误码",
     "auth:smtp_host": "SMTP 主机",
     "auth:smtp_password": "SMTP 密码",
     "auth:smtp_port": "SMTP 端口",
@@ -431,6 +443,10 @@ function resolveSettingsValidationMessage(error: ApiError, locale: AppLocale): s
         return `${displayLabel}只能包含：${splitRuleParam(param).join("、")}。`;
       case "domain":
         return `${displayLabel}包含无效域名。`;
+      case "email":
+        return `${displayLabel}包含无效的邮箱地址。`;
+      case "max_items":
+        return `${displayLabel}最多填写 ${param} 项。`;
       case "epay_url":
         return `${displayLabel}必须是有效的 HTTP(S) 易支付地址。`;
       case "dependency":
@@ -521,6 +537,10 @@ function resolveSettingsValidationMessage(error: ApiError, locale: AppLocale): s
       return `${displayLabel} may contain only: ${splitRuleParam(param).join(", ")}.`;
     case "domain":
       return `${displayLabel} contains an invalid domain.`;
+    case "email":
+      return `${displayLabel} contains an invalid email address.`;
+    case "max_items":
+      return `${displayLabel} may contain at most ${param} items.`;
     case "epay_url":
       return `${displayLabel} must be a valid HTTP(S) EPay URL.`;
     case "dependency":

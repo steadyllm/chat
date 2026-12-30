@@ -521,5 +521,62 @@
       "noUpstream": "该错误没有携带上游响应内容"
     },
     "loadFailed": "加载错误日志失败"
+  },
+  "errorAlert": {
+    "trigger": "告警设置",
+    "title": "错误告警",
+    "description": "错误日志按周期汇总，达到阈值时发送邮件或推送到 Webhook。每个周期最多发送一次，首个错误会在约 10 秒内送达。",
+    "fields": {
+      "enabled": {
+        "label": "启用错误告警",
+        "description": "关闭后不统计也不发送。"
+      },
+      "intervalMinutes": {
+        "label": "汇总周期（分钟）",
+        "description": "两次告警之间至少间隔这么久。"
+      },
+      "threshold": {
+        "label": "告警阈值（个）",
+        "description": "一个周期内错误数达到该值才发送。"
+      },
+      "emailRecipients": {
+        "label": "告警邮箱",
+        "description": "多个用逗号分隔。使用登录设置里的 SMTP 发送。"
+      },
+      "webhookURL": {
+        "label": "Webhook 地址",
+        "description": "支持飞书、钉钉、企业微信、Telegram、Slack、Discord，其他地址收到通用 JSON。钉钉机器人若启用关键词，请包含“告警”。",
+        "configuredPlaceholder": "已配置，留空保持不变",
+        "clear": "清除",
+        "willClear": "保存后将清除已配置的 Webhook。"
+      },
+      "ignoredErrorCodes": {
+        "label": "忽略的错误码",
+        "description": "这些错误码不计入告警，多个用逗号分隔。错误码见错误日志列表。"
+      }
+    },
+    "test": {
+      "send": "发送测试告警",
+      "sending": "正在发送",
+      "saveFirst": "请先保存再测试。",
+      "noChannel": "至少配置一个告警邮箱或 Webhook。",
+      "line": "{channel}：{result}",
+      "resultTitle": "测试结果",
+      "ok": "发送成功",
+      "failed": "发送失败",
+      "channels": {
+        "email": "邮件",
+        "webhook": "Webhook"
+      }
+    },
+    "toast": {
+      "sessionExpired": "登录已过期，请重新登录。",
+      "loadFailed": "加载告警设置失败",
+      "saved": "告警设置已保存",
+      "saveFailed": "保存告警设置失败",
+      "testSent": "测试告警已发送",
+      "testPartlyFailed": "部分渠道发送失败，请查看测试结果",
+      "testFailed": "发送测试告警失败"
+    }
   }
 }

@@ -1701,6 +1701,12 @@ export interface Envelope {
   requestId?: string;
 }
 
+export interface ErrorAlertChannelResult {
+  channel: "email" | "webhook";
+  error?: string;
+  ok: boolean;
+}
+
 export interface ErrorLogListResponseDoc {
   data: {
     results: ErrorLogResponse[];
@@ -4535,6 +4541,15 @@ export interface TemporaryChatUIStateRequest {
   state?: object;
   /** @maxLength 200 */
   title?: string;
+}
+
+export interface TestErrorAlertResponse {
+  channels: ErrorAlertChannelResult[];
+}
+
+export interface TestErrorAlertResponseDoc {
+  data: TestErrorAlertResponse;
+  errorMsg: string;
 }
 
 export interface ToolListResponse {
@@ -7719,6 +7734,22 @@ export namespace Admin {
     export type RequestBody = CleanupLogsRequest;
     export type RequestHeaders = {};
     export type ResponseBody = CleanupLogsResponseDoc;
+  }
+
+  /**
+   * @description 用当前保存的错误告警设置向每个已配置渠道（邮件、Webhook）发送一条测试消息，并返回各渠道结果
+   * @tags admin
+   * @name LogsErrorAlertTestCreate
+   * @summary 管理员发送测试告警
+   * @request POST:/admin/logs/error-alert/test
+   * @secure
+   */
+  export namespace LogsErrorAlertTestCreate {
+    export type RequestParams = {};
+    export type RequestQuery = {};
+    export type RequestBody = never;
+    export type RequestHeaders = {};
+    export type ResponseBody = TestErrorAlertResponseDoc;
   }
 
   /**

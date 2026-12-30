@@ -1,6 +1,7 @@
 import type {
   CleanupLogsRequest,
   CleanupLogsResponse,
+  TestErrorAlertResponse,
 } from "@deeix/api-contract";
 import { authedRequest } from "@/shared/api/authed-client";
 import type {
@@ -302,3 +303,14 @@ export async function getAdminConversationEvent(
   );
 }
 
+
+export type AdminErrorAlertTestResult = TestErrorAlertResponse;
+
+// testAdminErrorAlert sends one test message through every saved error alert channel.
+export async function testAdminErrorAlert(accessToken: string): Promise<AdminErrorAlertTestResult> {
+  return authedRequest<AdminErrorAlertTestResult>(
+    "/api/v1/admin/logs/error-alert/test",
+    { accessToken, method: "POST" },
+    true,
+  );
+}

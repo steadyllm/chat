@@ -73,11 +73,17 @@ func TestRecordSkipsEntriesWithoutRequestID(t *testing.T) {
 func TestRecordDropsWritesBeyondInflightLimit(t *testing.T) {
 	repo := &errorLogRepositoryStub{block: make(chan struct{})}
 	service := NewService(repo, zap.NewNop())
+	observed := 0
+	service.SetObserver(func(domainerrorlog.Log) { observed++ })
 	for i := 0; i < maxInflightWrites+5; i++ {
 		service.Record(context.Background(), RecordInput{RequestID: "req", StatusCode: 500})
 	}
 	if dropped := service.dropped.Load(); dropped != 5 {
 		t.Fatalf("expected 5 dropped writes while the database is stuck, got %d", dropped)
+	}
+	// 告警统计不能因为写库被限流而漏算。
+	if observed != maxInflightWrites+5 {
+		t.Fatalf("expected the observer to see every error including dropped ones, got %d", observed)
 	}
 	close(repo.block)
 }
